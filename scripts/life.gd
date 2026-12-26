@@ -237,7 +237,7 @@ func _walk(delta: float) -> void:
 		if not person.is_empty():
 			var body := SFHuman.new()
 			add_child(body)
-			var look := 1 + _rng.randi() % 23
+			var look := 1 + _rng.randi() % (SFHuman.COUNT - 1)
 			body.setup(look)
 			person.body = body
 			person.speed = _rng.randf_range(1.1, 1.6)

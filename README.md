@@ -14,7 +14,7 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 | Shift / Space | Run / jump (swim up in water) |
 | F | Fly on and off (Space up, C down, Shift fast) |
 | T / Shift+T | Next / previous place |
-| M | Full map (click to travel) |
+| M | Full map (click to travel, right-click to set the GPS) |
 | N | Day, sunset, night |
 | G | Graphics: low, medium, high |
 | V / mouse wheel | First person / camera distance |
@@ -28,7 +28,7 @@ Needs a graphics card with Vulkan (Forward+). If it runs slowly, press G until i
   the real buildings. Well-known landmarks are simplified models.
 
 ## Folders
-`data/` map data, `assets/` textures, skies and character mesh, `scripts/`, `shaders/`, `scenes/`.
+`data/` map data, `assets/` textures, skies and people, `scripts/`, `shaders/`, `scenes/`.
 
 If you export a build, add `*.pack, *.gz, *.json, *.bin` to the export preset's include filter.
 
@@ -38,5 +38,6 @@ If you export a build, add `*.pack, *.gz, *.json, *.bin` to the export preset's 
   If you publish a changed version of the data in `data/`, it has to stay under ODbL.
 - Elevation: U.S. Geological Survey (public domain).
 - Textures and skies: ambientCG and Poly Haven (CC0).
-- Character body: MakeHuman base mesh and rig (CC0).
+- People and their walking motion: Microsoft Rocketbox avatar library, MIT licence
+  (see `assets/people/LICENSE.txt`).
 - Neighbourhood outlines: codeforgermany/click_that_hood.

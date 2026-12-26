@@ -7,6 +7,7 @@ signal picked(x: float, z: float)
 var city: SFCity
 var player: SFPlayer
 var mini := false
+var gps: SFGps
 
 var texture: Texture2D
 var _zoom := 1.0
@@ -65,10 +66,17 @@ func _draw() -> void:
 					draw_string_outline(font, at + offset, place.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 5, Color.BLACK)
 					draw_string(font, at + offset, place.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 					break
-		draw_string_outline(font, Vector2(24, 32), "Click to travel  -  wheel to zoom  -  drag to pan  -  M to close",
+		draw_string_outline(font, Vector2(24, 32), "Click to travel  -  right-click to set GPS  -  wheel to zoom  -  drag to pan  -  M to close",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color.BLACK)
-		draw_string(font, Vector2(24, 32), "Click to travel  -  wheel to zoom  -  drag to pan  -  M to close",
+		draw_string(font, Vector2(24, 32), "Click to travel  -  right-click to set GPS  -  wheel to zoom  -  drag to pan  -  M to close",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+
+	if gps and gps.route.size() > 1:
+		var line := PackedVector2Array()
+		for p in gps.route:
+			line.append(_to_screen(p.x, p.y))
+		draw_polyline(line, SFRadar.PINK, 4.0, true)
+		draw_circle(_to_screen(gps.destination.x, gps.destination.y), 7.0, SFRadar.PINK)
 
 	var yaw := player.view_yaw()
 	var ahead := Vector2(-sin(yaw), -cos(yaw))
@@ -88,7 +96,14 @@ func _gui_input(event: InputEvent) -> void:
 	if mini or not city:
 		return
 	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT:
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and gps:
+			var r := _map_rect()
+			var f: Vector2 = (event.position - r.position) / r.size
+			if Rect2(0, 0, 1, 1).has_point(f):
+				var w := f * _extent()
+				gps.set_destination(Vector2(city.data.x0 + w.x, city.data.z0 + w.y), "Waypoint")
+				queue_redraw()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				_pressed_at = event.position
 				_dragging = true

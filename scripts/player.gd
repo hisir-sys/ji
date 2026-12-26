@@ -2,8 +2,8 @@ class_name SFPlayer
 extends CharacterBody3D
 ## Explorer at real-world speeds: walk, run, jump, swim, fly. Swap in your own character if you like.
 
-@export var walk_speed := 4.2
-@export var run_speed := 11.0
+@export var walk_speed := 2.0
+@export var run_speed := 6.6
 @export var jump_velocity := 5.0
 @export var fly_speed := 45.0
 @export var fly_fast_speed := 260.0

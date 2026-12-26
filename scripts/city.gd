@@ -326,6 +326,24 @@ func streets_near(position_: Vector3) -> Array:
 	return out
 
 
+## Streets of the loaded tiles within `radius`, ready to draw: [points in (x, z), width, colour].
+func streets_around(position_: Vector3, radius: float) -> Array:
+	var out: Array = []
+	for key in _loaded:
+		var o := data.tile_origin(key)
+		if position_.x < o.x - radius or position_.x > o.x + data.tile + radius \
+				or position_.z < o.y - radius or position_.z > o.y + data.tile + radius:
+			continue
+		for street in _loaded[key].streets:
+			var pts: PackedVector3Array = street[1]
+			var flat := PackedVector2Array()
+			for p in pts:
+				flat.append(Vector2(p.x, p.z))
+			var major: bool = street[4] in ["motorway", "trunk", "primary", "secondary"]
+			out.append([flat, maxf(float(street[2]) * 0.8, 5.0), major])
+	return out
+
+
 func _place_lamp_lights() -> void:
 	var here := focus.global_position
 	var near: Array = []

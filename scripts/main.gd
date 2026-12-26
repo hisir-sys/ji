@@ -48,6 +48,9 @@ func visit(index: int) -> void:
 		at.x = landmarks.gg_deck(at.y).x
 	_go(Vector3(at.x, y + 0.6, at.y), Vector2(look.x - at.x, look.y - at.y), entry.get("snap", true) and not bridge, bridge)
 	hud.toast(entry.name)
+	# the GPS points on to the next sight
+	var next: Dictionary = list[wrapi(_place + 1, 0, list.size())]
+	hud.gps.set_destination(city.data.latlon_to_world(next.at[0], next.at[1]), next.name)
 
 
 func travel_to(x: float, z: float) -> void:

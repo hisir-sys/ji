@@ -268,7 +268,7 @@ static func _roads(data: CityData, bytes: PackedByteArray, lod: int, roads: Mesh
 					_ribbon(deck, near_frames, near_stations, minf(side * (hw + 0.45), side * (hw + walk)),
 							maxf(side * (hw + 0.45), side * (hw + walk)), 0.17, Vector2.ZERO, Color(), Color())
 			solid.append_array(deck.faces())
-		if lod == 0:
+		if lod < 2:
 			streets.append([street_name, pts, width, flags & 2 != 0, kind_name, walk, blocked, bridge])
 
 		if bridge:

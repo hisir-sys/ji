@@ -8,7 +8,7 @@ const HELP := """WASD / arrows   move
 Shift   run          Space   jump
 F   fly (Space up, C down)
 V   first / third person     wheel   zoom
-M   city map (click to travel)
+M   city map (click: travel, right-click: GPS)
 T / Shift+T   next / previous sight
 N   day / sunset / night
 G   graphics: low / medium / high
@@ -26,7 +26,8 @@ var _toast := Label.new()
 var _help := PanelContainer.new()
 var _loading := ColorRect.new()
 var _loading_text := Label.new()
-var _mini := SFMapView.new()
+var _mini := SFRadar.new()
+var gps := SFGps.new()
 var _big := SFMapView.new()
 var _toast_time := 0.0
 var _slow := 0.0
@@ -76,9 +77,8 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 	_place_control(_label(_sub, 18), Control.PRESET_TOP_LEFT, Vector2(24, 56), Vector2(700, 26))
 	_mini.city = city
 	_mini.player = player
-	_mini.mini = true
-	_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place_control(_mini, Control.PRESET_BOTTOM_LEFT, Vector2(20, -190), Vector2(260, 170))
+	_mini.gps = gps
+	_place_control(_mini, Control.PRESET_BOTTOM_LEFT, Vector2(20, -166), SFRadar.SIZE)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_place_control(_label(_status, 14), Control.PRESET_TOP_RIGHT, Vector2(-316, 16), Vector2(300, 80))
 
@@ -98,6 +98,7 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 
 	_big.city = city
 	_big.player = player
+	_big.gps = gps
 	_big.visible = false
 	_big.picked.connect(func(x: float, z: float) -> void:
 		toggle_map()
@@ -146,9 +147,9 @@ func toggle_map() -> void:
 func _process(delta: float) -> void:
 	if not player:
 		return
+	gps.update(Vector2(player.global_position.x, player.global_position.z), delta)
 	_toast_time = maxf(_toast_time - delta, 0.0)
 	_toast.modulate.a = clampf(_toast_time * 2.0, 0.0, 1.0)
-	_mini.queue_redraw()
 	if _big.visible:
 		_big.queue_redraw()
 	_slow -= delta
