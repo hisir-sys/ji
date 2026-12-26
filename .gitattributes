@@ -1,0 +1,6 @@
+*.pack binary
+*.gz binary
+*.bin binary
+*.hdr binary
+*.jpg binary
+*.png binary

@@ -1,0 +1,413 @@
+@tool
+class_name SFCity
+extends Node3D
+## The streamed city. Drop this node into your game, point `focus` at your camera, and ask it about the world.
+
+signal tile_loaded(tile: Vector2i, lod: int)
+
+const QUALITY := {
+	"low": {"near": 120.0, "mid": 550.0, "far": 2200.0},
+	"medium": {"near": 260.0, "mid": 900.0, "far": 4200.0},
+	"high": {"near": 420.0, "mid": 1500.0, "far": 8000.0},
+}
+
+@export_enum("low", "medium", "high") var quality := "medium"
+## Shows the streets around `preview_latitude/longitude` while you edit the scene.
+@export var editor_preview := true
+@export var preview_latitude := 37.7762
+@export var preview_longitude := -122.4337
+@export var preview_radius := 450.0
+
+var data := CityData.new()
+var materials: CityMaterials
+var props: PropMeshes
+var focus: Node3D
+
+var _loaded := {}          # Vector2i -> {node, lod, streets, lamps}
+var _pending := {}         # Vector2i -> {task, lod, result}
+var _wanted := {}          # Vector2i -> lod
+var _queue: Array = []
+var _timer := 0.0
+var _finished: Array = []
+var _mutex := Mutex.new()
+var _workers := 2
+var _lamp_lights: Array[OmniLight3D] = []
+var _night := false
+## Milliseconds per frame spent putting finished tiles into the scene.
+var collect_budget_ms := 10
+
+
+func _ready() -> void:
+	if not data.open():
+		push_error("city_b.pack is missing: put the file from part 2 next to project.godot" if data.missing_part else "res://data is missing: the city data did not import")
+		set_process(false)
+		return
+	materials = CityMaterials.new(data)
+	props = PropMeshes.new()
+	_workers = clampi(OS.get_processor_count() - 2, 1, 4)
+	_make_water()
+	if Engine.is_editor_hint():
+		if editor_preview:
+			_build_preview()
+		return
+	for i in 24:
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.72, 0.4)
+		light.light_energy = 7.0
+		light.omni_range = 26.0
+		light.omni_attenuation = 1.0
+		light.visible = false
+		add_child(light)
+		_lamp_lights.append(light)
+
+
+func _exit_tree() -> void:
+	for t in _pending:
+		WorkerThreadPool.wait_for_task_completion(_pending[t].task)
+	_pending.clear()
+
+
+func _make_water() -> void:
+	var sea := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(60000, 60000)
+	sea.mesh = plane
+	sea.material_override = materials.water
+	sea.position = Vector3(data.x0 + data.tc * data.tile * 0.5, 0.0, data.z0 + data.tr * data.tile * 0.5)
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sea)
+	for lake in data.lakes:
+		var m := MeshInstance3D.new()
+		var p := PlaneMesh.new()
+		p.size = Vector2(lake.x1 - lake.x0, lake.z1 - lake.z0)
+		m.mesh = p
+		m.material_override = materials.water
+		m.position = Vector3((lake.x0 + lake.x1) * 0.5, lake.level, (lake.z0 + lake.z1) * 0.5)
+		add_child(m)
+
+
+func set_quality(value: String) -> void:
+	quality = value
+	_timer = 0.0
+
+
+func set_night(value: bool) -> void:
+	_night = value
+	RenderingServer.global_shader_parameter_set("night_amount", 1.0 if value else 0.0)
+	if props:
+		props.lamp_glass.emission_enabled = value
+
+
+## Builds a few tiles straight away for the editor viewport. Nothing is saved into the scene.
+func _build_preview() -> void:
+	var at := data.latlon_to_world(preview_latitude, preview_longitude)
+	for t in data.tiles:
+		var o := data.tile_origin(t)
+		var d := Vector2(maxf(maxf(o.x - at.x, at.x - o.x - data.tile), 0.0), maxf(maxf(o.y - at.y, at.y - o.y - data.tile), 0.0)).length()
+		if data.tiles[t][5] == 1 or d > 2500.0:
+			continue
+		var lod := 0 if d <= 0.0 else (1 if d <= preview_radius else 3)
+		_wanted[t] = lod
+		_attach(TileBuilder.build(data, t, lod))
+
+
+func _process(delta: float) -> void:
+	if not focus or not materials:
+		return
+	_timer -= delta
+	if _timer <= 0.0:
+		_timer = 0.35
+		_plan()
+		if _night:
+			_place_lamp_lights()
+		else:
+			for l in _lamp_lights:
+				l.visible = false
+	_dispatch()
+	_collect()
+
+
+## Decides which level of detail every tile should have from where the focus is now.
+func _plan() -> void:
+	var here := focus.global_position
+	var q: Dictionary = QUALITY[quality]
+	var height := maxf(here.y - data.coarse_height(here.x, here.z), 0.0)
+	_wanted.clear()
+	_queue.clear()
+	for t in data.tiles:
+		if data.tiles[t][5] == 1:
+			continue
+		var o := data.tile_origin(t)
+		var dx := maxf(maxf(o.x - here.x, here.x - o.x - data.tile), 0.0)
+		var dz := maxf(maxf(o.y - here.z, here.z - o.y - data.tile), 0.0)
+		var d := Vector3(dx, dz, maxf(height - 60.0, 0.0)).length()
+		var lod := 3
+		if d <= q.near:
+			lod = 0
+		elif d <= q.mid:
+			lod = 1
+		elif d <= q.far:
+			lod = 2
+		_wanted[t] = lod
+		var have: int = _loaded[t].lod if _loaded.has(t) else -1
+		if have != lod and not (_pending.has(t) and _pending[t].lod == lod):
+			# nearest first; a tile with nothing at all on screen jumps the queue
+			var rank := d + lod * 150.0 - (600.0 if have < 0 else 0.0)
+			_queue.append([rank, t, lod])
+	_queue.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+
+
+func _dispatch() -> void:
+	while _pending.size() < _workers and not _queue.is_empty():
+		var job: Array = _queue.pop_front()
+		var t: Vector2i = job[1]
+		var lod: int = job[2]
+		if _pending.has(t):
+			continue
+		var entry := {"lod": lod}
+		_pending[t] = entry
+		entry.task = WorkerThreadPool.add_task(_work.bind(t, lod))
+
+
+func _work(t: Vector2i, lod: int) -> void:
+	var result := TileBuilder.build(data, t, lod)
+	_mutex.lock()
+	_finished.append(result)
+	_mutex.unlock()
+
+
+func _collect() -> void:
+	var spent := Time.get_ticks_msec()
+	while true:
+		_mutex.lock()
+		var result = _finished.pop_front() if not _finished.is_empty() else null
+		_mutex.unlock()
+		if result == null:
+			return
+		var t: Vector2i = result.t
+		WorkerThreadPool.wait_for_task_completion(_pending[t].task)
+		_pending.erase(t)
+		if _wanted.get(t, -1) == result.lod:
+			_attach(result)
+		if Time.get_ticks_msec() - spent > collect_budget_ms:
+			return
+
+
+func _attach(result: Dictionary) -> void:
+	var t: Vector2i = result.t
+	var lod: int = result.lod
+	var node := Node3D.new()
+	node.name = "Tile_%d_%d" % [t.x, t.y]
+
+	var ground := ArrayMesh.new()
+	ground.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result.terrain)
+	if lod < 2:
+		var m: ShaderMaterial = materials.terrain.duplicate()
+		m.set_shader_parameter("surf_map", ImageTexture.create_from_image(result.surf))
+		m.set_shader_parameter("tile_origin", data.tile_origin(t))
+		ground.surface_set_material(0, m)
+	else:
+		ground.surface_set_material(0, materials.far_ground)
+	_instance(node, ground, false)
+
+	if lod < 3:
+		_instance(node, result.walls.to_mesh(materials.facade), lod < 2)
+		_instance(node, result.roofs.to_mesh(materials.roof), lod == 0)
+		_instance(node, result.roads.to_mesh(materials.road), false)
+	var lamp_points := PackedVector3Array()
+	if lod < 2:
+		for cell in result.trees:
+			for kind in 5:
+				var buffer: PackedFloat32Array = result.trees[cell][kind]
+				if lod == 0:
+					_multi(node, props.trees[kind], buffer, false, true, 150.0)
+					_multi(node, props.trees_far[kind], buffer, false, false, 0.0, 150.0)
+				else:
+					_multi(node, props.trees_far[kind], buffer, false, false, 1600.0)
+	if lod == 0:
+		for cell in result.cars:
+			for shape in 3:
+				var buffer: PackedFloat32Array = result.cars[cell][shape]
+				_multi(node, props.cars[shape], buffer, true, true, 100.0)
+				_multi(node, props.cars_far[shape], buffer, true, false, 420.0, 100.0)
+		_multi(node, props.lamp, result.lamps, false, false, 700.0)
+		_multi(node, props.signal_pole, result.signals, false, false, 600.0)
+		var f: PackedFloat32Array = result.lamps
+		for i in f.size() / 12:
+			lamp_points.append(Vector3(f[i * 12 + 3], f[i * 12 + 7] + 6.9, f[i * 12 + 11]) + Vector3(f[i * 12 + 2], 0, f[i * 12 + 10]) * 1.45)
+		_collision(node, result)
+
+	add_child(node)
+	if _loaded.has(t):
+		_loaded[t].node.queue_free()
+	_loaded[t] = {"node": node, "lod": lod, "streets": result.get("streets", []), "lamps": lamp_points}
+	tile_loaded.emit(t, lod)
+
+
+func _instance(parent: Node3D, mesh: ArrayMesh, shadows: bool) -> void:
+	if mesh == null:
+		return
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	if not shadows:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(m)
+
+
+func _multi(parent: Node3D, mesh: Mesh, buffer: PackedFloat32Array, coloured: bool, shadows: bool, range_end: float,
+		range_begin := 0.0) -> void:
+	if buffer.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = coloured
+	mm.mesh = mesh
+	mm.instance_count = buffer.size() / (16 if coloured else 12)
+	mm.buffer = buffer
+	var m := MultiMeshInstance3D.new()
+	m.multimesh = mm
+	# ranges are measured to the middle of the instances, so near and far versions swap together
+	m.visibility_range_end = range_end
+	m.visibility_range_begin = range_begin
+	if not shadows:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(m)
+
+
+func _collision(node: Node3D, result: Dictionary) -> void:
+	var body := StaticBody3D.new()
+	var origin := data.tile_origin(result.t)
+	var shape := HeightMapShape3D.new()
+	shape.map_width = 129
+	shape.map_depth = 129
+	var scaled := PackedFloat32Array()
+	scaled.resize(129 * 129)
+	for i in 129 * 129:
+		scaled[i] = result.heights[i] / data.cell
+	shape.map_data = scaled
+	var ground := CollisionShape3D.new()
+	ground.shape = shape
+	ground.scale = Vector3.ONE * data.cell
+	ground.position = Vector3(origin.x + data.tile * 0.5, 0, origin.y + data.tile * 0.5)
+	body.add_child(ground)
+	if not result.solid.is_empty():
+		var solid := ConcavePolygonShape3D.new()
+		solid.backface_collision = true
+		solid.set_faces(result.solid)
+		var cs := CollisionShape3D.new()
+		cs.shape = solid
+		body.add_child(cs)
+	# parked cars are solid too: one box each, sharing a single shape
+	var car_shape := BoxShape3D.new()
+	car_shape.size = Vector3(1.8, 1.45, 4.3)
+	for cell in result.cars:
+		for buffer in result.cars[cell]:
+			for i in buffer.size() / 16:
+				var k: int = i * 16
+				var box := CollisionShape3D.new()
+				box.shape = car_shape
+				var forward := Vector3(buffer[k + 2], buffer[k + 6], buffer[k + 10]).normalized()
+				box.transform = Transform3D(Basis.looking_at(forward, Vector3.UP, true),
+						Vector3(buffer[k + 3], buffer[k + 7] + 0.75, buffer[k + 11]))
+				body.add_child(box)
+	node.add_child(body)
+
+
+## Streets close enough for traffic and people: entries are
+## [name, points, width, one way, class, pavement width, sides without pavement, is bridge].
+func streets_near(position_: Vector3) -> Array:
+	var out: Array = []
+	var t := data.tile_at(position_.x, position_.z)
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			var key := t + Vector2i(dx, dz)
+			if _loaded.has(key) and _loaded[key].lod == 0:
+				out.append_array(_loaded[key].streets)
+	return out
+
+
+func _place_lamp_lights() -> void:
+	var here := focus.global_position
+	var near: Array = []
+	for t in _loaded:
+		for p in _loaded[t].lamps:
+			var d: float = here.distance_squared_to(p)
+			if d < 90.0 * 90.0:
+				near.append([d, p])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for i in _lamp_lights.size():
+		_lamp_lights[i].visible = i < near.size()
+		if i < near.size():
+			_lamp_lights[i].global_position = near[i][1]
+
+
+# ------------------------------------------------------------------ questions your game can ask
+## True once the ground, walls and collision around this point are in place.
+func is_ready_at(position_: Vector3) -> bool:
+	var t := data.tile_at(position_.x, position_.z)
+	return data.tiles[t][5] == 1 or (_loaded.has(t) and _loaded[t].lod == 0)
+
+
+## Tiles still waiting to be built at any level of detail.
+func pending_count() -> int:
+	return _queue.size() + _pending.size()
+
+
+func near_pending_count() -> int:
+	var n := 0
+	for t in _wanted:
+		if _wanted[t] <= 1 and (not _loaded.has(t) or _loaded[t].lod != _wanted[t]):
+			n += 1
+	return n
+
+
+func ground_height(x: float, z: float) -> float:
+	return data.ground_height(x, z)
+
+
+func district_at(position_: Vector3) -> String:
+	return data.district_at(position_.x, position_.z)
+
+
+func street_at(position_: Vector3) -> String:
+	var best := ""
+	var best_d := 18.0 * 18.0
+	var t := data.tile_at(position_.x, position_.z)
+	var p := Vector2(position_.x, position_.z)
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			var key := t + Vector2i(dx, dz)
+			if not _loaded.has(key):
+				continue
+			for street in _loaded[key].streets:
+				if street[0] == "":
+					continue
+				var pts: PackedVector3Array = street[1]
+				for i in pts.size() - 1:
+					var a := Vector2(pts[i].x, pts[i].z)
+					var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+					var d := p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+					if d < best_d:
+						best_d = d
+						best = street[0]
+	return best
+
+
+## The closest point of a street within `reach` metres, or `position_` unchanged.
+func snap_to_street(position_: Vector3, reach := 70.0) -> Vector3:
+	var p := Vector2(position_.x, position_.z)
+	var best_d := reach * reach
+	var best := position_
+	for key in _loaded:
+		for street in _loaded[key].streets:
+			var pts: PackedVector3Array = street[1]
+			for i in pts.size() - 1:
+				var a := Vector2(pts[i].x, pts[i].z)
+				var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+				var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+				var d := p.distance_squared_to(q)
+				if d < best_d:
+					best_d = d
+					var f := 0.0 if a.distance_to(b) < 0.01 else a.distance_to(q) / a.distance_to(b)
+					best = Vector3(q.x, lerpf(pts[i].y, pts[i + 1].y, f), q.y)
+	return best
