@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha;
 uniform sampler2D leaf : source_color, filter_linear_mipmap_anisotropic;
 uniform float sway = 0.04;
+uniform float colour_keep = 0.72;
+uniform float gain = 1.0;
+uniform vec3 through = vec3(0.25, 0.3, 0.1);
 varying flat float shade;
 
 void vertex() {
@@ -15,12 +18,12 @@ void fragment() {
 	vec4 t = texture(leaf, UV);
 	vec3 green = t.rgb * COLOR.rgb * shade;
 	// real leaves are duller and browner than a paint box green
-	ALBEDO = mix(vec3(dot(green, vec3(0.3, 0.6, 0.1))), green, 0.72) * vec3(0.95, 0.9, 0.85);
+	ALBEDO = mix(vec3(dot(green, vec3(0.3, 0.6, 0.1))), green, colour_keep) * vec3(0.95, 0.9, 0.85) * gain;
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.15;
-	BACKLIGHT = vec3(0.25, 0.3, 0.1);
+	BACKLIGHT = through;
 	// lit from both sides as if the normal pointed outwards from the crown
 	NORMAL = normalize(FRONT_FACING ? NORMAL : -NORMAL);
 }

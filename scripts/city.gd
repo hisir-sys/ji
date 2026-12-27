@@ -221,11 +221,13 @@ func _attach(result: Dictionary) -> void:
 	var lamp_points := PackedVector3Array()
 	if lod < 2:
 		for cell in result.trees:
-			for kind in 5:
+			for kind in PropMeshes.TREE_KINDS:
 				var buffer: PackedFloat32Array = result.trees[cell][kind]
 				if lod == 0:
 					_multi(node, props.trees[kind], buffer, false, true, 150.0)
 					_multi(node, props.trees_far[kind], buffer, false, false, 0.0, 150.0)
+					if kind == 5:
+						_multi(node, props.petals, buffer, false, false, 110.0)
 				else:
 					_multi(node, props.trees_far[kind], buffer, false, false, 1600.0)
 	if lod == 0:

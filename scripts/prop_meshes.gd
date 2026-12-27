@@ -3,7 +3,8 @@ class_name PropMeshes
 extends RefCounted
 ## Meshes for the things repeated all over the city: trees, parked cars, street lamps, traffic lights.
 
-const LEAF_TEXTURES := ["leaf_broad", "leaf_broad", "leaf_pine", "leaf_scrub", "leaf_palm"]
+const LEAF_TEXTURES := ["leaf_broad", "leaf_broad", "leaf_pine", "leaf_scrub", "leaf_palm", "blossom"]
+const TREE_KINDS := 6
 
 var trees: Array[ArrayMesh] = []
 var trees_far: Array[ArrayMesh] = []
@@ -17,6 +18,7 @@ var bin: ArrayMesh
 var meter: ArrayMesh
 var weed: ArrayMesh
 var lantern: ArrayMesh
+var petals: ArrayMesh
 var utility_material: StandardMaterial3D
 var signal_pole: ArrayMesh
 var lamp_glass: StandardMaterial3D
@@ -26,15 +28,23 @@ func _init() -> void:
 	var bark := _flat(Color(0.2, 0.15, 0.11), 0.95)
 	var foliage_shader: Shader = load("res://shaders/foliage.gdshader")
 	var leaves: Array[ShaderMaterial] = []
-	for k in 5:
+	for k in TREE_KINDS:
 		var m := ShaderMaterial.new()
 		m.shader = foliage_shader
 		m.set_shader_parameter("leaf", load("res://assets/tex/%s.png" % LEAF_TEXTURES[k]))
 		m.set_shader_parameter("sway", 0.08 if k == 4 else 0.035)
+		if k == 5:
+			# blossom keeps its colour and glows pink against the light
+			m.set_shader_parameter("colour_keep", 1.0)
+			m.set_shader_parameter("through", Vector3(0.36, 0.17, 0.21))
+			m.set_shader_parameter("gain", 0.74)
 		leaves.append(m)
-	for k in 5:
-		trees.append(_tree(k, bark, leaves[k], false))
+	for k in TREE_KINDS:
+		# scrub and palms keep their simple shapes; the others are grown branch by branch
+		var grown := k != 3 and k != 4
+		trees.append(SFTreeMeshes.grown(k, bark, leaves[k]) if grown else _tree(k, bark, leaves[k], false))
 		trees_far.append(_tree(k, bark, leaves[k], true))
+	petals = SFTreeMeshes.petals()
 	car_mats = car_materials()
 	for k in CARS.size():
 		cars.append(_car(k, true, car_mats))
@@ -200,6 +210,8 @@ func _tree(kind: int, bark: Material, leaf: Material, low: bool) -> ArrayMesh:
 			crown = Vector3(0, 5.2, 0); radius = Vector3(2.4, 2.1, 2.4); cards = 40; card = 1.9
 		1:
 			crown = Vector3(0, 7.2, 0); radius = Vector3(4.4, 3.4, 4.4); cards = 64; card = 2.7
+		5:
+			crown = Vector3(0, 4.0, 0); radius = Vector3(3.4, 1.9, 3.4); cards = 48; card = 1.8
 		2:
 			crown = Vector3(0, 9.0, 0); radius = Vector3(2.9, 6.2, 2.9); cards = 76; card = 2.4
 		3:

@@ -57,7 +57,7 @@ static func build(data: CityData, t: Vector2i, lod: int) -> Dictionary:
 		out.signals = _instances(sections[7], 5, 1.0)
 		_crossings(sections[8], roads)
 	if lod < 2:
-		out.trees = _trees(sections[4], lod, origin)
+		out.trees = _trees(data, sections[4], lod, origin)
 	return out
 
 
@@ -490,9 +490,11 @@ static func _cell(origin: Vector2, x: float, z: float) -> int:
 
 
 ## Instance buffers for trees: [cell][species]; only the near level is split into cells.
-static func _trees(bytes: PackedByteArray, lod: int, origin: Vector2) -> Dictionary:
+static func _trees(data: CityData, bytes: PackedByteArray, lod: int, origin: Vector2) -> Dictionary:
 	var f := bytes.to_float32_array()
 	var out := {}
+	var tea_garden := data.latlon_to_world(37.7701, -122.4704)
+	var japantown := data.latlon_to_world(37.7852, -122.4300)
 	for i in f.size() / 5:
 		var k := i * 5
 		# thin out the woods in the middle distance
@@ -503,7 +505,17 @@ static func _trees(bytes: PackedByteArray, lod: int, origin: Vector2) -> Diction
 		var basis := Basis(Vector3.UP, fposmod(f[k] * 2.3 + f[k + 2], TAU)).scaled(Vector3.ONE * scale)
 		var cell := _cell(origin, f[k], f[k + 2]) if lod == 0 else 0
 		if not out.has(cell):
-			out[cell] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+			var fresh: Array = []
+			for n in PropMeshes.TREE_KINDS:
+				fresh.append(PackedFloat32Array())
+			out[cell] = fresh
+		# cherry trees: the Japanese Tea Garden and the streets of Japantown
+		var spot := Vector2(f[k], f[k + 2])
+		if kind != 4 and ((spot.distance_squared_to(tea_garden) < 130.0 * 130.0 and i % 5 < 3)
+				or spot.distance_squared_to(japantown) < 230.0 * 230.0):
+			kind = 5
+			scale = 0.75 + 0.35 * fposmod(f[k] * 0.37, 1.0)
+			basis = Basis(Vector3.UP, fposmod(f[k] * 2.3 + f[k + 2], TAU)).scaled(Vector3.ONE * scale)
 		var buffer: PackedFloat32Array = out[cell][kind]
 		_push(buffer, basis, Vector3(f[k], f[k + 1] - 0.15, f[k + 2]), Color(), false)
 		out[cell][kind] = buffer
