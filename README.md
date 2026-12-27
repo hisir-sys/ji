@@ -12,6 +12,9 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 |---|---|
 | WASD / arrows, mouse | Move, look |
 | Shift / Space | Run / jump (swim up in water) |
+| E | Get in or out of a car or bike |
+| B | Bring the next car or bike to you |
+| In a vehicle: W/S, A/D, Space, X | Throttle and brake, steer, handbrake drift, flip upright |
 | F | Fly on and off (Space up, C down, Shift fast) |
 | T / Shift+T | Next / previous place |
 | M | Full map (click to travel, right-click to set the GPS) |
@@ -21,6 +24,10 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 | R / H / Esc | Back to start / help / release mouse |
 
 Needs a graphics card with Vulkan (Forward+). If it runs slowly, press G until it says "low".
+
+## Vehicles
+Six cars and two motorbikes with suspension, tyre grip, drifting, tyre smoke and skid marks
+(`scripts/vehicle.gd`, `scripts/garage.gd`). They are original generic designs built in code, not real makes.
 
 ## What is real and what is generated
 - Real: street layout and names, building footprints and heights, hills and coastline.

@@ -18,8 +18,12 @@ var first_person := false
 var camera_distance := 3.8
 ## True while the ground around the player is still being built.
 var held := false
+## The car or bike being driven, or null on foot.
+var vehicle: SFVehicle
 
 var _water_leap := 0.0
+var _look_idle := 0.0
+var _pivot_height := 1.6
 var _human: SFHuman
 
 @onready var pivot: Node3D = $CameraPivot
@@ -29,6 +33,7 @@ var _human: SFHuman
 
 
 func _ready() -> void:
+	_pivot_height = pivot.position.y
 	arm.add_excluded_object(get_rid())
 	arm.spring_length = camera_distance
 	floor_max_angle = deg_to_rad(52.0)
@@ -54,20 +59,67 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_camera_distance(camera_distance - 1.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			set_camera_distance(camera_distance + 1.0)
-	elif event.is_action_pressed("fly_toggle"):
+	elif event.is_action_pressed("fly_toggle") and not vehicle:
 		flying = not flying
 		velocity = Vector3.ZERO
 	elif event.is_action_pressed("camera_toggle"):
 		first_person = not first_person
-		avatar.visible = not first_person
-		arm.spring_length = 0.0 if first_person else camera_distance
-		camera.h_offset = 0.0 if first_person else 0.42
+		_apply_view()
+
+
+func _apply_view() -> void:
+	avatar.visible = not first_person and not vehicle
+	var distance := maxf(camera_distance, 6.5) if vehicle else camera_distance
+	arm.spring_length = 0.0 if first_person else distance
+	camera.h_offset = 0.0 if first_person or vehicle else 0.42
+	pivot.position.y = _pivot_height if not vehicle else (1.25 if first_person else 1.7)
+
+
+func enter_vehicle(v: SFVehicle) -> void:
+	vehicle = v
+	flying = false
+	swimming = false
+	velocity = Vector3.ZERO
+	$Shape.disabled = true
+	arm.add_excluded_object(v.get_rid())
+	v.driven = true
+	v.sleeping = false
+	pivot.rotation = Vector3(-0.18, v.heading() + PI, 0.0)
+	_look_idle = 10.0
+	_apply_view()
+
+
+func leave_vehicle() -> void:
+	if not vehicle:
+		return
+	var v := vehicle
+	vehicle = null
+	v.driven = false
+	arm.remove_excluded_object(v.get_rid())
+	# step out on the driver's side
+	var side := v.global_transform.basis.x
+	global_position = v.global_position + side * (v.half_width() + 0.7) + Vector3(0, 0.3, 0)
+	velocity = Vector3.ZERO
+	$Shape.disabled = false
+	_apply_view()
+	reset_physics_interpolation()
+
+
+func _ride(delta: float) -> void:
+	global_position = vehicle.global_position
+	_look_idle += delta
+	# the camera swings back behind the car once the mouse is left alone
+	if _look_idle > 1.2 and vehicle.linear_velocity.length() > 2.0:
+		var travel := Vector2(vehicle.linear_velocity.x, vehicle.linear_velocity.z)
+		var behind := vehicle.heading() + PI
+		if vehicle.forward_speed() > 0.0:
+			behind = lerp_angle(behind, atan2(-travel.x, -travel.y), 0.35)
+		pivot.rotation.y = lerp_angle(pivot.rotation.y, behind, 1.0 - exp(-3.0 * delta))
 
 
 func set_camera_distance(value: float) -> void:
 	camera_distance = clampf(value, 2.0, 60.0)
-	if not first_person:
-		arm.spring_length = camera_distance
+	_apply_view()
 
 
 func view_yaw() -> float:
@@ -84,6 +136,7 @@ func teleport(pos: Vector3, yaw: float, pitch := -0.08) -> void:
 
 
 func _look(delta_angles: Vector2) -> void:
+	_look_idle = 0.0
 	pivot.rotation.y = wrapf(pivot.rotation.y - delta_angles.x, -PI, PI)
 	pivot.rotation.x = clampf(pivot.rotation.x - delta_angles.y, -1.45, 1.3)
 
@@ -92,6 +145,9 @@ func _physics_process(delta: float) -> void:
 	var stick := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if stick != Vector2.ZERO:
 		_look(stick * 2.6 * delta)
+	if vehicle:
+		_ride(delta)
+		return
 	if held or not city:
 		velocity = Vector3.ZERO
 		_human.animate(delta, 0.0)

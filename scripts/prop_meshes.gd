@@ -324,7 +324,11 @@ static func _curve(points: Array, z: float) -> float:
 
 ## One car of shape `kind`; `detail` false gives the cheap version used far away.
 func _car(kind: int, detail: bool, mats: Dictionary) -> ArrayMesh:
-	var spec: Dictionary = CARS[kind]
+	return car_from_spec(CARS[kind], detail, mats, true)
+
+
+## A car body from any spec shaped like the entries of CARS. Drivable cars leave the wheels off and add their own.
+func car_from_spec(spec: Dictionary, detail: bool, mats: Dictionary, wheels: bool) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var paint := _tool()
 	var glass := _tool()
@@ -424,7 +428,7 @@ func _car(kind: int, detail: bool, mats: Dictionary) -> ArrayMesh:
 
 	# wheels
 	var sides := 16 if detail else 7
-	for x in [-1.0, 1.0]:
+	for x in ([-1.0, 1.0] if wheels else []):
 		for a in [-axle, axle]:
 			var centre := Vector3(x * (half - 0.15), wheel, a)
 			var profile := [[-0.11, wheel * 0.72], [-0.1, wheel * 0.95], [-0.05, wheel], [0.08, wheel], [0.125, wheel * 0.94], [0.135, wheel * 0.68]]
