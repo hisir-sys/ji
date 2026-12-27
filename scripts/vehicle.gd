@@ -18,6 +18,7 @@ var _steer := 0.0
 var _body: Node3D              # visual root, leans on bikes
 var _smoke: Array[CPUParticles3D] = []
 var _engine: AudioStreamPlayer3D
+var _rider: SFHuman
 var _phase := 0.0
 var _revs := 0.0
 var skids: SFSkids
@@ -39,7 +40,7 @@ func forward_speed() -> float:
 func setup(spec_: Dictionary, body_mesh: Node3D, wheel_nodes: Array) -> void:
 	spec = spec_
 	title = spec.title
-	bike = spec.get("bike", false)
+	bike = spec.has("bike")
 	mass = spec.mass
 	continuous_cd = true
 	can_sleep = true
@@ -254,9 +255,7 @@ func flip_upright() -> void:
 func _process(delta: float) -> void:
 	if not spec:
 		return
-	var rider := _body.get_child(0).get_node_or_null("Rider")
-	if rider:
-		rider.visible = driven
+	_seat_rider()
 	var speed := forward_speed()
 	for w in _wheels:
 		var locked: bool = not w.front and driven and Input.is_action_pressed("jump")
@@ -274,6 +273,28 @@ func _process(delta: float) -> void:
 		if skids and on:
 			skids.mark(rear[i].contact, linear_velocity)
 	_sound(delta, absf(speed))
+
+
+## The player's own character gets on: same face and clothes, posed for this vehicle.
+func _seat_rider() -> void:
+	if not driven:
+		if _rider:
+			_rider.visible = false
+		return
+	if _rider:
+		_rider.visible = true
+		return
+	_rider = SFHuman.new()
+	_body.add_child(_rider)
+	_rider.setup(0)
+	if bike:
+		var hold := SFBikeMesh.rider(spec.bike, spec.axle)
+		_rider.sit(hold.hip, hold.lean, hold.hand, hold.foot)
+	else:
+		var hip: Vector3 = spec.get("seat", Vector3.ZERO) if spec.has("model") else SFCarMesh.driver_hip(spec.body)
+		# sit() mirrors hands and feet about x = 0, so pose in the middle and then move across to the seat
+		_rider.sit(Vector3(0, hip.y, hip.z), -0.3, Vector3(0.15, hip.y + 0.32, hip.z + 0.44), Vector3(0.14, hip.y - 0.22, hip.z + 0.62))
+		_rider.position.x += hip.x
 
 
 func _sound(delta: float, speed: float) -> void:

@@ -26,8 +26,9 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 Needs a graphics card with Vulkan (Forward+). If it runs slowly, press G until it says "low".
 
 ## Vehicles
-Six cars and two motorbikes with suspension, tyre grip, drifting, tyre smoke and skid marks
-(`scripts/vehicle.gd`, `scripts/garage.gd`). They are original generic designs built in code, not real makes.
+Fifteen cars, three motorbikes and a scooter with suspension, tyre grip, drifting, tyre smoke and skid marks
+(`scripts/vehicle.gd`, `scripts/garage.gd`). The bodies are original generic designs built in code (`scripts/car_mesh.gd`,
+`scripts/bike_mesh.gd`), not real makes. The Concept GT is a model, see `assets/cars/LICENSE.txt`.
 
 ## What is real and what is generated
 - Real: street layout and names, building footprints and heights, hills and coastline.
@@ -40,6 +41,8 @@ Six cars and two motorbikes with suspension, tyre grip, drifting, tyre smoke and
 If you export a build, add `*.pack, *.gz, *.json, *.bin` to the export preset's include filter.
 
 ## Credits and licences
+- Concept GT: "Car Concept" from the Khronos glTF Sample Assets, (c) Darmstadt Graphics Group, based on a CC0 model by
+  Unity Fan. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ . Logo and number plate removed. Keep this credit.
 - Map data: (c) OpenStreetMap contributors, Open Database License (ODbL) 1.0,
   https://www.openstreetmap.org/copyright . If you ship a game with this map, show that credit.
   If you publish a changed version of the data in `data/`, it has to stay under ODbL.

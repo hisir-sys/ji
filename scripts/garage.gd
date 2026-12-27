@@ -18,7 +18,7 @@ func setup(city_: SFCity, player_: SFPlayer, hud_: SFHud) -> void:
 	city = city_
 	player = player_
 	hud = hud_
-	_mats = PropMeshes.car_materials()
+	_mats = SFCarMesh.materials()
 	add_child(skids)
 	_key_action("enter_vehicle", KEY_E, JOY_BUTTON_X)
 	_key_action("next_vehicle", KEY_B, JOY_BUTTON_DPAD_UP)
@@ -134,10 +134,10 @@ func _road_near(at: Vector3, view: Vector3, reach: float) -> Array:
 
 func spawn(index: int, at: Vector3, yaw: float) -> SFVehicle:
 	var spec: Dictionary = SFVehicleSpecs.LIST[index]
-	spec = spec.duplicate()
+	spec = SFVehicleSpecs.resolve(spec.duplicate())
 	var v := SFVehicle.new()
 	add_child(v)
-	var parts := SFVehicleSpecs.build(spec, city.props, _mats)
+	var parts := SFVehicleSpecs.build(spec, _mats)
 	v.setup(spec, parts[0], parts[1])
 	v.skids = skids
 	var space := get_world_3d().direct_space_state

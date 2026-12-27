@@ -86,9 +86,9 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-396, 84), Vector2(380, 290))
 
 	var credit := Label.new()
-	credit.text = "Map data © OpenStreetMap contributors (ODbL)  -  Terrain USGS"
+	credit.text = "Map data © OpenStreetMap contributors (ODbL)  -  Terrain USGS  -  Concept car: Khronos / Unity Fan (CC BY 4.0)"
 	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place_control(_label(credit, 12), Control.PRESET_BOTTOM_RIGHT, Vector2(-516, -26), Vector2(500, 18))
+	_place_control(_label(credit, 12), Control.PRESET_BOTTOM_RIGHT, Vector2(-816, -26), Vector2(800, 18))
 
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_place_control(_label(_toast, 24), Control.PRESET_CENTER_TOP, Vector2(-350, 110), Vector2(700, 34))
