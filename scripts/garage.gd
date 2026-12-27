@@ -23,6 +23,11 @@ func setup(city_: SFCity, player_: SFPlayer, hud_: SFHud) -> void:
 	_key_action("enter_vehicle", KEY_E, JOY_BUTTON_X)
 	_key_action("next_vehicle", KEY_B, JOY_BUTTON_DPAD_UP)
 	_key_action("flip_vehicle", KEY_X, JOY_BUTTON_DPAD_DOWN)
+	_key_action("car_doors", KEY_Q, JOY_BUTTON_DPAD_LEFT)
+	_key_action("car_mirror", KEY_K, JOY_BUTTON_DPAD_RIGHT)
+	var mirror := SFMirror.new()
+	add_child(mirror)
+	mirror.setup(city, player, hud)
 
 
 func _key_action(action: String, key: Key, button: JoyButton) -> void:
@@ -50,6 +55,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.toast(v.title)
 			else:
 				hud.toast("No vehicle close by - press B to bring one")
+	elif event.is_action_pressed("car_doors"):
+		var target := player.vehicle if player.vehicle else nearest(5.0)
+		if target:
+			target.toggle_doors()
 	elif event.is_action_pressed("next_vehicle"):
 		bring_next()
 	elif event.is_action_pressed("flip_vehicle") and player.vehicle:
@@ -68,6 +77,8 @@ func nearest(reach: float) -> SFVehicle:
 
 ## Puts the next vehicle of the list on the road beside the player, or swaps the one being driven for it.
 func bring_next(road_reach := 14.0) -> SFVehicle:
+	while not SFVehicleSpecs.present(SFVehicleSpecs.LIST[_next % SFVehicleSpecs.LIST.size()]):
+		_next += 1
 	var spec: Dictionary = SFVehicleSpecs.LIST[_next % SFVehicleSpecs.LIST.size()]
 	var at: Vector3
 	var yaw: float
@@ -77,6 +88,7 @@ func bring_next(road_reach := 14.0) -> SFVehicle:
 		yaw = old.heading()
 		player.leave_vehicle()
 		vehicles.erase(old)
+		old.collision_layer = 0   # so the new car is not measured on top of the old one
 		old.queue_free()
 	else:
 		yaw = player.view_yaw() + PI
@@ -147,6 +159,7 @@ func spawn(index: int, at: Vector3, yaw: float) -> SFVehicle:
 	for other in vehicles:
 		skip.append(other.get_rid())
 	query.exclude = skip
+	query.collision_mask = 1
 	var hit := space.intersect_ray(query)
 	if hit:
 		at.y = hit.position.y

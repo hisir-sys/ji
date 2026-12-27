@@ -22,6 +22,11 @@ var _rider: SFHuman
 var _phase := 0.0
 var _revs := 0.0
 var skids: SFSkids
+var doors_open := false
+
+var _doors: Array = []
+var _door_tweens := {}
+var _brake_lamps: Array[StandardMaterial3D] = []
 
 
 func half_width() -> float:
@@ -43,6 +48,7 @@ func setup(spec_: Dictionary, body_mesh: Node3D, wheel_nodes: Array) -> void:
 	bike = spec.has("bike")
 	mass = spec.mass
 	continuous_cd = true
+	collision_mask = 1 | 4   # layer 3 is moving traffic
 	can_sleep = true
 	var long: float = spec.length
 	var width := 0.5 if bike else float(spec.half) * 2.0
@@ -62,6 +68,8 @@ func setup(spec_: Dictionary, body_mesh: Node3D, wheel_nodes: Array) -> void:
 	_body = Node3D.new()
 	add_child(_body)
 	_body.add_child(body_mesh)
+	_doors = body_mesh.find_children("Door_*", "Node3D", true, false)
+	_find_brake_lamps(body_mesh)
 	for w in wheel_nodes:
 		_body.add_child(w.node)
 		w.node.position = w.pos
@@ -161,6 +169,7 @@ func _physics_process(delta: float) -> void:
 		var top: Vector3 = global_transform * Vector3(w.pos.x, w.pos.y + UP_TRAVEL, w.pos.z)
 		var reach: float = spec.wheel + UP_TRAVEL + DROOP
 		var query := PhysicsRayQueryParameters3D.create(top, top - basis_.y * reach)
+		query.collision_mask = 1
 		query.exclude = [get_rid()]
 		var hit := space.intersect_ray(query)
 		w.grounded = not hit.is_empty()
@@ -273,6 +282,54 @@ func _process(delta: float) -> void:
 		if skids and on:
 			skids.mark(rear[i].contact, linear_velocity)
 	_sound(delta, absf(speed))
+	if doors_open and absf(speed) > 1.5:
+		toggle_doors()
+	var braking := driven and (Input.is_action_pressed("move_back") and speed > 1.0 or Input.is_action_pressed("jump"))
+	for lamp in _brake_lamps:
+		lamp.emission_energy_multiplier = 4.0 if braking else 0.0
+
+
+## Tail lamps of this one car get their own material, so only it lights up when braking.
+func _find_brake_lamps(root: Node) -> void:
+	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for i in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(i) as StandardMaterial3D
+			if mat and (mat.resource_name.begins_with("tail_light") or mat.resource_name == "rear_lamp"):
+				var own: StandardMaterial3D = mat.duplicate()
+				own.emission_enabled = true
+				own.emission = Color(1.0, 0.03, 0.02)
+				own.emission_energy_multiplier = 0.0
+				m.set_surface_override_material(i, own)
+				_brake_lamps.append(own)
+
+
+## Swings one door open (hinged at its front edge) and, unless it is to stay open, shuts it again.
+func _swing(door: Node3D, open: bool, shut_again: bool) -> void:
+	if _door_tweens.has(door):
+		_door_tweens[door].kill()
+	var out := -1.0 if str(door.name).ends_with("L") else 1.0
+	var tween := create_tween().set_trans(Tween.TRANS_SINE)
+	tween.tween_property(door, "rotation:y", deg_to_rad(62.0) * out if open else 0.0, 0.45)
+	if open and shut_again:
+		tween.tween_interval(0.35)
+		tween.tween_property(door, "rotation:y", 0.0, 0.45)
+	_door_tweens[door] = tween
+
+
+## Getting in or out: only the first door on that side ("L" or "R") moves.
+func use_door(side: String) -> void:
+	for door: Node3D in _doors:
+		var n := str(door.name)
+		if n.ends_with(side) and not n.ends_with("R" + side):
+			_swing(door, true, true)
+
+
+func toggle_doors() -> void:
+	if not doors_open and linear_velocity.length() > 0.8:
+		return
+	doors_open = not doors_open
+	for door: Node3D in _doors:
+		_swing(door, doors_open, false)
 
 
 ## The player's own character gets on: same face and clothes, posed for this vehicle.
@@ -291,7 +348,7 @@ func _seat_rider() -> void:
 		var hold := SFBikeMesh.rider(spec.bike, spec.axle)
 		_rider.sit(hold.hip, hold.lean, hold.hand, hold.foot)
 	else:
-		var hip: Vector3 = spec.get("seat", Vector3.ZERO) if spec.has("model") else SFCarMesh.driver_hip(spec.body)
+		var hip: Vector3 = spec.get("seat", Vector3.ZERO) if spec.has("model") or spec.has("glb") else SFCarMesh.driver_hip(spec.body)
 		# sit() mirrors hands and feet about x = 0, so pose in the middle and then move across to the seat
 		_rider.sit(Vector3(0, hip.y, hip.z), -0.3, Vector3(0.15, hip.y + 0.32, hip.z + 0.44), Vector3(0.14, hip.y - 0.22, hip.z + 0.62))
 		_rider.position.x += hip.x

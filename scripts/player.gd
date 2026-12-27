@@ -39,6 +39,7 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.6
 	floor_constant_speed = true
+	collision_mask |= 4
 	camera.h_offset = 0.42
 	_build_avatar()
 
@@ -83,6 +84,7 @@ func enter_vehicle(v: SFVehicle) -> void:
 	$Shape.disabled = true
 	arm.add_excluded_object(v.get_rid())
 	v.driven = true
+	v.use_door("L")
 	v.sleeping = false
 	pivot.rotation = Vector3(-0.18, v.heading() + PI, 0.0)
 	_look_idle = 10.0
@@ -98,7 +100,20 @@ func leave_vehicle() -> void:
 	arm.remove_excluded_object(v.get_rid())
 	# step out on the driver's side
 	var side := v.global_transform.basis.x
-	global_position = v.global_position + side * (v.half_width() + 0.7) + Vector3(0, 0.3, 0)
+	var gap := v.half_width() + 0.7
+	var from := v.global_position + Vector3(0, 1.0, 0)
+	var spot := v.global_position + Vector3(0, 1.8, 0)
+	var exit_door := "L"
+	for s: float in [1.0, -1.0]:
+		var to := from + side * s * gap
+		var query := PhysicsRayQueryParameters3D.create(from, to)
+		query.exclude = [get_rid(), v.get_rid()]
+		if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+			spot = to - Vector3(0, 0.7, 0)
+			exit_door = "L" if s > 0.0 else "R"
+			break
+	global_position = spot
+	v.use_door(exit_door)
 	velocity = Vector3.ZERO
 	$Shape.disabled = false
 	_apply_view()

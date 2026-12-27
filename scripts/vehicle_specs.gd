@@ -74,6 +74,10 @@ const CLASSIC := {"length": 5.0, "half": 0.97, "axle": 1.45, "wheel": 0.36, "cle
 const TRAFFIC := [SALOON, SUV, HATCH]
 
 const LIST := [
+	{"title": "Cobra", "glb": "res://assets/cars/Cobra.glb", "drifter": true, "mass": 1100.0, "accel": 11.5, "top_speed": 72.0, "grip": 1.15, "seat": Vector3(0.33, 0.28, -0.45)},
+	{"title": "R8", "glb": "res://assets/cars/R8.glb", "drive": "all", "mass": 1600.0, "accel": 11.0, "top_speed": 88.0, "grip": 1.35, "seat": Vector3(0.36, 0.28, -0.1)},
+	{"title": "Jaguar Mk2", "glb": "res://assets/cars/Jaguar_MK2.glb", "drifter": true, "mass": 1500.0, "accel": 6.5, "top_speed": 55.0, "grip": 1.0, "seat": Vector3(0.37, 0.46, -0.05)},
+	{"title": "Z28", "glb": "res://assets/cars/Z28.glb", "drifter": true, "mass": 1550.0, "accel": 10.0, "top_speed": 74.0, "grip": 1.15, "seat": Vector3(0.38, 0.36, -0.3)},
 	{"title": "Concept GT", "model": CONCEPT, "seat": Vector3(0.37, 0.3, -0.2), "mass": 1350.0, "accel": 10.0, "top_speed": 78.0, "grip": 1.2, "drifter": true,
 		"length": 4.4, "half": 0.98, "axle": 1.35, "wheel": 0.35, "height": 1.25},
 	{"title": "Sport bike", "bike": "sport", "mass": 260.0, "accel": 11.0, "top_speed": 72.0, "grip": 1.2, "paint": Color(0.02, 0.1, 0.5),
@@ -116,6 +120,8 @@ static func resolve(spec: Dictionary) -> Dictionary:
 
 ## [body node, wheel entries] for one resolved spec. Each wheel node holds a child that spins.
 static func build(spec: Dictionary, mats: Dictionary) -> Array:
+	if spec.has("glb"):
+		return _rigged(spec)
 	if spec.has("model"):
 		return _model(spec)
 	var bike: String = spec.get("bike", "")
@@ -211,6 +217,8 @@ static func _model(spec: Dictionary) -> Array:
 	for name_ in parts:
 		var node: Node3D = parts[name_]
 		var t: Transform3D = at.call(node)
+		for part in [node] + node.find_children("*", "", true, false):
+			part.owner = null
 		node.get_parent().remove_child(node)
 		var steer := Node3D.new()
 		var spin := Node3D.new()
@@ -219,3 +227,35 @@ static func _model(spec: Dictionary) -> Array:
 		node.transform = Transform3D(t.basis, Vector3.ZERO)
 		wheels.append({"node": steer, "front": name_.begins_with("WheelFront"), "pos": t.origin})
 	return [holder, wheels]
+
+
+## False for a model that has not been added to the project yet, so the garage can skip it.
+static func present(spec: Dictionary) -> bool:
+	return not spec.has("glb") or ResourceLoader.exists(spec.glb)
+
+
+## Cars rigged with Wheel_XX (holding Spin_XX and Caliper_XX) and Door_X nodes, facing +Z.
+static func _rigged(spec: Dictionary) -> Array:
+	var root: Node3D = load(spec.glb).instantiate()
+	var box := AABB()
+	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if m.name == "Body":
+			box = m.transform * m.get_aabb()
+	var front: Node3D = root.find_child("Wheel_FL", true, false)
+	var rear: Node3D = root.find_child("Wheel_RL", true, false)
+	# centre the axles on the origin so the weight sits evenly on both
+	var shift := -(front.position.z + rear.position.z) * 0.5
+	spec.axle = (front.position.z - rear.position.z) * 0.5
+	spec.wheel = front.position.y
+	spec.half = absf(front.position.x) + 0.14
+	spec.length = box.size.z
+	spec.height = box.end.y
+	var wheels: Array = []
+	for corner in ["FL", "FR", "RL", "RR"]:
+		var node: Node3D = root.find_child("Wheel_" + corner, true, false)
+		for part in [node] + node.find_children("*", "", true, false):
+			part.owner = null
+		node.get_parent().remove_child(node)
+		wheels.append({"node": node, "front": corner.begins_with("F"), "pos": node.position + Vector3(0, 0, shift)})
+	root.position.z += shift
+	return [root, wheels]

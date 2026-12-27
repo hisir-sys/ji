@@ -16,6 +16,7 @@ P   rain on / off
 E   get in / out     B   bring the next car or bike
     W/S throttle and brake   A/D steer
     Space handbrake (drift)   X flip upright
+    Q car doors     K rear-view mirror
 R   back to Alamo Square     H   hide help
 Click the window to look with the mouse, Esc frees it"""
 
@@ -83,7 +84,7 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 	help_text.text = HELP
 	_help.add_child(_label(help_text, 14))
 	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-396, 84), Vector2(380, 290))
+	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-396, 84), Vector2(380, 308))
 
 	var credit := Label.new()
 	credit.text = "Map data © OpenStreetMap contributors (ODbL)  -  Terrain USGS  -  Concept car: Khronos / Unity Fan (CC BY 4.0)"

@@ -14,6 +14,7 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 | Shift / Space | Run / jump (swim up in water) |
 | E | Get in or out of a car or bike |
 | B | Bring the next car or bike to you |
+| Q / K | Car doors / rear-view mirror |
 | In a vehicle: W/S, A/D, Space, X | Throttle and brake, steer, handbrake drift, flip upright |
 | F | Fly on and off (Space up, C down, Shift fast) |
 | T / Shift+T | Next / previous place |

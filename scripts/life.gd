@@ -209,11 +209,13 @@ func _drive(delta: float) -> void:
 		var target: float = car.cruise * clampf((clear - 6.0) / 10.0, 0.0, 1.0)
 		car.speed = move_toward(car.speed, target, (14.0 if target < car.speed else 3.0) * delta)
 		if not _advance(car, car.speed * delta, false):
+			_drop_body(car)
 			continue
 		var goal := _position(car, false)
 		# ease round corners instead of jumping
 		car.pos = car.pos.lerp(goal, 1.0 - exp(-9.0 * delta)) if car.pos.distance_to(goal) < 14.0 else goal
 		if Vector2(car.pos.x - here.x, car.pos.z - here.z).length() > CAR_REACH + 30.0:
+			_drop_body(car)
 			continue
 		keep.append(car)
 		car.yaw = lerp_angle(car.yaw, atan2(car.forward.x, car.forward.z), 1.0 - exp(-7.0 * delta))
@@ -222,6 +224,7 @@ func _drive(delta: float) -> void:
 		var mm := _meshes[shape].multimesh
 		mm.set_instance_transform(counts[shape], Transform3D(Basis(Vector3.UP, car.yaw) * Basis(Vector3.RIGHT, pitch), car.pos))
 		mm.set_instance_color(counts[shape], car.colour)
+		_solid(car, mm.get_instance_transform(counts[shape]), here)
 		counts[shape] += 1
 	_cars = keep
 	if _cars.size() > CARS / 2:
@@ -259,11 +262,39 @@ func _walk(delta: float) -> void:
 	_people = keep
 
 
+## Only the cars near the player need to be solid.
+func _solid(car: Dictionary, at: Transform3D, here: Vector3) -> void:
+	if car.pos.distance_to(here) > 40.0:
+		_drop_body(car)
+		return
+	if not car.has("body"):
+		var body := StaticBody3D.new()
+		body.collision_layer = 4
+		body.collision_mask = 0
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(1.8, 1.3, 4.4)
+		shape.shape = box
+		shape.position.y = 0.8
+		body.add_child(shape)
+		add_child(body)
+		car.body = body
+	car.body.global_transform = at
+
+
+func _drop_body(car: Dictionary) -> void:
+	if car.has("body"):
+		car.body.queue_free()
+		car.erase("body")
+
+
 ## Forget everyone, for example after a jump across town.
 func clear() -> void:
 	for person in _people:
 		person.body.queue_free()
 	_people.clear()
+	for car in _cars:
+		_drop_body(car)
 	_cars.clear()
 	_streets.clear()
 	_next_look = 1
