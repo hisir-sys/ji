@@ -12,6 +12,7 @@ var reflections := SFReflections.new()
 var _place := 0
 var _arrival := {}          # where we are going while the ground there is built
 var _waited := 0.0
+var _wet := false
 
 
 func _ready() -> void:
@@ -104,6 +105,8 @@ func _physics_process(delta: float) -> void:
 func _apply_quality(value: String) -> void:
 	city.set_quality(value)
 	sky.set_high_effects(value == "high")
+	if _wet:
+		sky.environment.ssr_enabled = value != "low"
 	var viewport := get_viewport()
 	viewport.msaa_3d = Viewport.MSAA_4X if value == "high" else (Viewport.MSAA_2X if value == "medium" else Viewport.MSAA_DISABLED)
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if value == "low" else Viewport.SCREEN_SPACE_AA_DISABLED
@@ -137,6 +140,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("time_of_day"):
 		set_time(SFSky.MODES[(SFSky.MODES.find(sky.mode) + 1) % SFSky.MODES.size()])
 		hud.toast(sky.mode.capitalize())
+	elif event.is_action_pressed("rain_toggle"):
+		_wet = not _wet
+		RenderingServer.global_shader_parameter_set("wetness", 1.0 if _wet else 0.12)
+		# wet streets need reflections of the whole street, not only of the sky
+		sky.environment.ssr_enabled = _wet or city.quality == "high"
+		hud.toast("Rain-slicked streets" if _wet else "Dry streets")
 	elif event.is_action_pressed("graphics_quality"):
 		var levels := ["low", "medium", "high"]
 		var next: String = levels[(levels.find(city.quality) + 1) % 3]

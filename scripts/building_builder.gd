@@ -7,6 +7,7 @@ enum Style { HOUSE_SIDING, HOUSE_STUCCO, APARTMENT, BRICK, STONE_OFFICE, GLASS, 
 
 const FLOOR := [3.1, 3.0, 3.2, 3.4, 3.9, 3.9, 5.0, 4.8, 4.0, 3.9]
 const TRIM := Color(20.0, 2.0, 4.0, 3.2)      # style 20: painted trim, no windows
+const FABRIC := Color(21.0, 2.0, 4.0, 3.2)    # style 21: awning canvas, lit through
 
 var walls: MeshData
 var roofs: MeshData
@@ -196,8 +197,17 @@ func add(bytes: PackedByteArray, at: int) -> int:
 			var p0 := Vector3(a.x, y, a.y) + dir * 0.4
 			var p1 := Vector3(b.x, y, b.y) - dir * 0.4
 			var drop := out * 1.05 - Vector3(0, 0.5, 0)
-			walls.quad(p0 + drop, p1 + drop, p1, p0, Vector2.ZERO, Vector2(length, 0), Vector2(length, 1), Vector2(0, 1), size, hue, TRIM)
-			walls.quad(p1 + drop, p0 + drop, p0, p1, Vector2.ZERO, Vector2(length, 0), Vector2(length, 1), Vector2(0, 1), size, hue, TRIM)
+			# (v starts at 2 so that the grime near the ground is left out)
+			var across := p0.distance_to(p1)
+			var v2 := Vector2(0, 2)
+			var v3 := Vector2(across, 2)
+			var v4 := Vector2(across, 3)
+			var v5 := Vector2(0, 3)
+			walls.quad(p0 + drop, p1 + drop, p1, p0, v2, v3, v4, v5, size, hue, FABRIC)
+			walls.quad(p1 + drop, p0 + drop, p0, p1, v2, v3, v4, v5, size, hue, FABRIC)
+			var hem := Vector3(0, -0.24, 0)
+			walls.quad(p0 + drop + hem, p1 + drop + hem, p1 + drop, p0 + drop, v2, v3, v4, v5, size, hue, FABRIC)
+			walls.quad(p1 + drop + hem, p0 + drop + hem, p0 + drop, p1 + drop, v2, v3, v4, v5, size, hue, FABRIC)
 
 	var indices := Geometry2D.triangulate_polygon(pts)
 	if mh > 3.0 and not indices.is_empty():

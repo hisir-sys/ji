@@ -5,8 +5,9 @@ extends RefCounted
 ## wheeled bins, parking meters and weeds in the gutter. Poles and wires go into one mesh per tile; the rest
 ## are instanced, split into 128 m cells so that they can fade out with distance.
 
-enum { HYDRANT, BIN, METER, WEED, KINDS }
+enum { HYDRANT, BIN, METER, WEED, LANTERN, KINDS }
 
+const LANTERN_STREETS := ["Grant Avenue", "Waverly Place"]
 const NO_POLES := ["Financial District", "Downtown/Civic Center", "Golden Gate Park", "Presidio"]
 const WOOD := Color(0.29, 0.22, 0.16)
 const WIRE := Color(0.05, 0.05, 0.055)
@@ -37,7 +38,10 @@ static func dress(data: CityData, origin: Vector2, street: Array, dist: PackedFl
 	if not open_side.call(side):
 		side = -side
 	var middle: Vector3 = pts[pts.size() / 2]
-	if open_side.call(side) and kind != "primary" and data.district_at(middle.x, middle.z) not in NO_POLES:
+	var lanterns: bool = street[0] in LANTERN_STREETS and data.district_at(middle.x, middle.z) == "Chinatown"
+	if lanterns:
+		_lanterns(cells, origin, pts, dist, from, to, hw + walk - 0.15, wires)
+	if open_side.call(side) and not lanterns and kind != "primary" and data.district_at(middle.x, middle.z) not in NO_POLES:
 		_poles(pts, dist, from + 2.0, to - 2.0, side * (hw + 0.6), side, hw, rng, wires)
 
 	for s2 in [-1.0, 1.0]:
@@ -83,11 +87,7 @@ static func _put(cells: Dictionary, origin: Vector2, kind: int, pts: PackedVecto
 	var p: Vector3 = f[0] + Vector3(0, lift, 0)
 	var ahead: Vector3 = f[1]
 	var cell := TileBuilder._cell(origin, p.x, p.z)
-	if not cells.has(cell):
-		var fresh: Array = []
-		for i in KINDS:
-			fresh.append(PackedFloat32Array())
-		cells[cell] = fresh
+	_fill(cells, cell)
 	var basis := Basis(Vector3.UP, atan2(ahead.x, ahead.z) + turn).scaled(Vector3.ONE * scale)
 	var buffer: PackedFloat32Array = cells[cell][kind]
 	TileBuilder._push(buffer, basis, p, colour, true)
@@ -129,6 +129,40 @@ static func _poles(pts: PackedVector3Array, dist: PackedFloat32Array, from: floa
 		if rng.randf() < 0.6:
 			var eaves := foot + right * side * 3.0 + ahead * rng.randf_range(-9.0, 9.0) + Vector3(0, rng.randf_range(5.0, 7.0), 0)
 			_wire(mesh, top - Vector3(0, 1.6, 0), eaves, 0.25)
+
+
+## Strings of red paper lanterns from shopfront to shopfront.
+static func _lanterns(cells: Dictionary, origin: Vector2, pts: PackedVector3Array, dist: PackedFloat32Array, from: float,
+		to: float, half: float, mesh: MeshData) -> void:
+	var at := from + 3.0
+	var turn := 0
+	while at < to:
+		var f := _place_at(pts, dist, at, 0.0)
+		var right: Vector3 = f[2]
+		var ahead: Vector3 = f[1]
+		var skew := ahead * (1.6 if turn % 2 == 0 else -1.6)
+		var a: Vector3 = f[0] - right * half + Vector3(0, 6.6, 0) - skew
+		var b: Vector3 = f[0] + right * half + Vector3(0, 6.6, 0) + skew
+		_wire(mesh, a, b, 0.55)
+		var count := int(a.distance_to(b) / 1.25)
+		for i in range(1, count):
+			var t := float(i) / count
+			var p := a.lerp(b, t) - Vector3(0, 0.55 * 4.0 * t * (1.0 - t), 0)
+			var cell := TileBuilder._cell(origin, p.x, p.z)
+			_fill(cells, cell)
+			var buffer: PackedFloat32Array = cells[cell][LANTERN]
+			TileBuilder._push(buffer, Basis(Vector3.UP, atan2(ahead.x, ahead.z)), p, Color.WHITE, true)
+			cells[cell][LANTERN] = buffer
+		at += 9.0
+		turn += 1
+
+
+static func _fill(cells: Dictionary, cell: int) -> void:
+	if not cells.has(cell):
+		var fresh: Array = []
+		for i in KINDS:
+			fresh.append(PackedFloat32Array())
+		cells[cell] = fresh
 
 
 static func _wire(mesh: MeshData, a: Vector3, b: Vector3, sag: float) -> void:

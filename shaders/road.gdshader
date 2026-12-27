@@ -5,6 +5,8 @@ render_mode cull_back;
 uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray ground_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 
+global uniform float wetness;
+
 varying flat vec4 info;
 varying vec3 wpos;
 
@@ -121,8 +123,31 @@ void fragment() {
 		col *= 0.85;
 		rough = 0.8;
 	}
+	// water: it lies in the gutters and hollows first, and everywhere after rain
+	float gutter = kind == 0 ? smoothstep(UV2.x - 1.5, UV2.x - 0.25, abs(UV.x)) : 0.0;
+	float hollow = noise2(wpos.xz / 4.3) * 0.66 + noise2(wpos.xz / 1.15) * 0.34 + gutter * 0.15 + wetness * 0.32;
+	hollow -= kind == 2 ? 0.07 : 0.0;
+	float damp = smoothstep(0.7, 0.82, hollow);
+	float puddle = smoothstep(0.8, 0.83, hollow);
+	col *= mix(1.0, 0.68, wetness);
+	rough = mix(rough, 0.24, wetness * 0.8);
+	col *= 1.0 - 0.3 * damp;
+	rough = mix(rough, 0.3, damp);
+	col = mix(col, col * 0.55, puddle);
+	rough = mix(rough, 0.015, puddle);
+	vec3 bumps = texture(ground_normal, vec3(wpos.xz / scale, layer)).rgb;
+	vec3 flat_water = vec3(0.5, 0.5, 1.0);
+	if (puddle > 0.0 && wetness > 0.6) {
+		// rain drops spreading rings on the water
+		vec2 cell = floor(wpos.xz * 3.6);
+		vec2 off = fract(wpos.xz * 3.6) - 0.5 - (vec2(hash2(cell), hash2(cell + 5.7)) - 0.5) * 0.6;
+		float age = fract(TIME * 1.3 + hash2(cell + 2.1));
+		float ring = sin((length(off) - age * 0.45) * 45.0) * smoothstep(0.08, 0.0, abs(length(off) - age * 0.45)) * (1.0 - age);
+		flat_water.xy += normalize(off + 1e-4) * ring * 0.13 * (1.0 - smoothstep(8.0, 22.0, length(VERTEX)));
+	}
+
 	ALBEDO = col;
-	NORMAL_MAP = texture(ground_normal, vec3(wpos.xz / scale, layer)).rgb;
+	NORMAL_MAP = mix(bumps, flat_water, max(puddle, damp * 0.5));
 	ROUGHNESS = rough;
-	SPECULAR = 0.35;
+	SPECULAR = mix(0.35, 0.55, max(puddle, wetness));
 }

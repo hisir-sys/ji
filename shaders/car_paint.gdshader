@@ -14,12 +14,12 @@ vec3 hash3(vec3 p) {
 }
 
 void fragment() {
-	float near = 1.0 - smoothstep(3.0, 14.0, length(VERTEX));
+	float near = 1.0 - smoothstep(1.5, 7.0, length(VERTEX));
 	vec3 flake = hash3(floor(local * 260.0));
 	// flakes tilt a little each way, so they flash as the camera moves
-	NORMAL = normalize(NORMAL + (flake - 0.5) * 0.2 * near);
+	NORMAL = normalize(NORMAL + (flake - 0.5) * 0.1 * near);
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	ALBEDO = COLOR.rgb * (0.75 + 0.25 * facing) * (1.0 + (flake.x - 0.5) * 0.14 * near);
+	ALBEDO = COLOR.rgb * (0.75 + 0.25 * facing) * (1.0 + (flake.x - 0.5) * 0.1 * near);
 	METALLIC = 0.65;
 	ROUGHNESS = 0.3;
 	CLEARCOAT = 1.0;

@@ -12,6 +12,7 @@ M   city map (click: travel, right-click: GPS)
 T / Shift+T   next / previous sight
 N   day / sunset / night
 G   graphics: low / medium / high
+P   rain on / off
 R   back to Alamo Square     H   hide help
 Click the window to look with the mouse, Esc frees it"""
 

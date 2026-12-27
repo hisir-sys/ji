@@ -241,6 +241,7 @@ func _attach(result: Dictionary) -> void:
 			_multi(node, props.bin, sets[StreetKit.BIN], true, true, 170.0)
 			_multi(node, props.meter, sets[StreetKit.METER], true, false, 140.0)
 			_multi(node, props.weed, sets[StreetKit.WEED], true, false, 125.0)
+			_multi(node, props.lantern, sets[StreetKit.LANTERN], true, false, 320.0)
 		_multi(node, props.lamp, result.lamps, false, false, 700.0)
 		_multi(node, props.signal_pole, result.signals, false, false, 600.0)
 		var f: PackedFloat32Array = result.lamps

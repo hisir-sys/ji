@@ -4,6 +4,8 @@ extends RefCounted
 ## Loads the photographed (CC0) textures into texture arrays and sets up the shared materials.
 
 const WALLS := ["siding", "stucco", "painted_plaster", "brick_red", "brick_tan", "concrete", "concrete_rough", "corrugated", "marble", "metal"]
+# depth of the joints of each wall material, in metres
+const RELIEF := [0.022, 0.008, 0.0, 0.05, 0.03, 0.0, 0.006, 0.03, 0.0, 0.0]
 const GROUND := ["asphalt", "concrete", "grass", "sand", "rock", "forest_floor", "paving", "gravel_roof", "roof_tiles"]
 
 var facade: ShaderMaterial
@@ -24,6 +26,7 @@ func _init(data: CityData) -> void:
 	facade.set_shader_parameter("wall_normal", _array("w", WALLS, "normal"))
 	facade.set_shader_parameter("wall_rough", _array("w", WALLS, "rough"))
 	facade.set_shader_parameter("layer_luma", _luma(means, "w", WALLS))
+	facade.set_shader_parameter("relief", PackedFloat32Array(RELIEF))
 
 	roof = _shader("roof")
 	roof.set_shader_parameter("ground_color", ground_color)

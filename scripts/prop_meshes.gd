@@ -16,6 +16,7 @@ var hydrant: ArrayMesh
 var bin: ArrayMesh
 var meter: ArrayMesh
 var weed: ArrayMesh
+var lantern: ArrayMesh
 var utility_material: StandardMaterial3D
 var signal_pole: ArrayMesh
 var lamp_glass: StandardMaterial3D
@@ -45,6 +46,7 @@ func _init() -> void:
 	bin = _bin()
 	meter = _meter()
 	weed = _weed()
+	lantern = _lantern()
 	signal_pole = _signal()
 
 
@@ -127,6 +129,40 @@ func _weed() -> ArrayMesh:
 	m.alpha_scissor_threshold = 0.4
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_surface(st, mesh, m)
+	return mesh
+
+
+## A red paper lantern hanging from y = 0. Vertex alpha marks the paper, which the light comes through.
+func _lantern() -> ArrayMesh:
+	var st := _tool()
+	var paper := Color(0.72, 0.035, 0.02, 1.0)
+	var gold := Color(0.83, 0.6, 0.16, 0.0)
+	# [radius, height, colour] from the hook to the foot of the tassel
+	var profile := [[0.008, 0.0, gold], [0.008, -0.08, gold], [0.11, -0.08, gold], [0.11, -0.14, gold],
+			[0.11, -0.14, paper], [0.23, -0.2, paper], [0.3, -0.33, paper], [0.23, -0.46, paper], [0.11, -0.52, paper],
+			[0.11, -0.52, gold], [0.11, -0.58, gold], [0.015, -0.58, gold], [0.012, -0.64, gold],
+			[0.035, -0.66, paper * Color(1, 1, 1, 0)], [0.05, -0.9, paper * Color(1, 1, 1, 0)]]
+	const SIDES := 12
+	for k in profile.size() - 1:
+		var lower: Array = profile[k + 1]
+		var upper: Array = profile[k]
+		var rise: float = upper[1] - lower[1]
+		var flare: float = lower[0] - upper[0]
+		for i in SIDES:
+			var t0 := TAU * i / SIDES
+			var t1 := TAU * (i + 1) / SIDES
+			var corners := [[upper, t0], [lower, t0], [upper, t1], [upper, t1], [lower, t0], [lower, t1]]
+			for c in corners:
+				var ring: Array = c[0]
+				var round_ := Vector3(cos(c[1]), 0, sin(c[1]))
+				st.set_color(ring[2])
+				st.set_uv(Vector2(c[1] / TAU, -ring[1]))
+				st.set_normal((round_ * rise + Vector3.UP * flare).normalized() if absf(rise) > 0.001 else Vector3.UP * signf(flare))
+				st.add_vertex(round_ * ring[0] + Vector3(0, ring[1], 0))
+	var mesh := ArrayMesh.new()
+	var material := ShaderMaterial.new()
+	material.shader = load("res://shaders/lantern.gdshader")
+	_surface(st, mesh, material)
 	return mesh
 
 
