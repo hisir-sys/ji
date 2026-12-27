@@ -9,6 +9,7 @@ extends Node3D
 var hud := SFHud.new()
 var life := SFLife.new()
 var reflections := SFReflections.new()
+var garage := SFGarage.new()
 var _place := 0
 var _arrival := {}          # where we are going while the ground there is built
 var _waited := 0.0
@@ -33,6 +34,8 @@ func _ready() -> void:
 	add_child(life)
 	life.setup(city, player)
 	landmarks.build(city.data)
+	add_child(garage)
+	garage.setup(city, player, hud)
 	add_child(reflections)
 	reflections.setup(city, sky, player)
 	_apply_quality("medium")
@@ -66,6 +69,7 @@ func travel_to(x: float, z: float) -> void:
 func _go(at: Vector3, towards: Vector2, snap: bool, bridge: bool) -> void:
 	var yaw := atan2(-towards.x, -towards.y)
 	player.held = true
+	garage.clear()
 	life.clear()
 	player.teleport(at, yaw, -0.02)
 	_arrival = {"at": at, "yaw": yaw, "snap": snap, "bridge": bridge}

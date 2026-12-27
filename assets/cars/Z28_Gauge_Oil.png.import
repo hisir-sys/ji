@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://mjwglnq0dr6d"
+path="res://.godot/imported/Z28_Gauge_Oil.png-b78c14b3179d6c777495f8856a79faaf.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "ea82bf4e31cd94ad43295daef8d6d4b1"
+}
+
+[deps]
+
+source_file="res://assets/cars/Z28_Gauge_Oil.png"
+dest_files=["res://.godot/imported/Z28_Gauge_Oil.png-b78c14b3179d6c777495f8856a79faaf.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

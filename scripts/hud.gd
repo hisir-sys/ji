@@ -13,6 +13,10 @@ T / Shift+T   next / previous sight
 N   day / sunset / night
 G   graphics: low / medium / high
 P   rain on / off
+E   get in / out     B   bring the next car or bike
+    W/S throttle and brake   A/D steer
+    Space handbrake (drift)   X flip upright
+    Q car doors     K rear-view mirror
 R   back to Alamo Square     H   hide help
 Click the window to look with the mouse, Esc frees it"""
 
@@ -80,12 +84,12 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 	help_text.text = HELP
 	_help.add_child(_label(help_text, 14))
 	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-396, 84), Vector2(380, 228))
+	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-396, 84), Vector2(380, 308))
 
 	var credit := Label.new()
-	credit.text = "Map data © OpenStreetMap contributors (ODbL)  -  Terrain USGS"
+	credit.text = "Map data © OpenStreetMap contributors (ODbL)  -  Terrain USGS  -  Concept car: Khronos / Unity Fan (CC BY 4.0)"
 	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place_control(_label(credit, 12), Control.PRESET_BOTTOM_RIGHT, Vector2(-516, -26), Vector2(500, 18))
+	_place_control(_label(credit, 12), Control.PRESET_BOTTOM_RIGHT, Vector2(-816, -26), Vector2(800, 18))
 
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_place_control(_label(_toast, 24), Control.PRESET_CENTER_TOP, Vector2(-350, 110), Vector2(700, 34))
@@ -154,7 +158,8 @@ func _process(delta: float) -> void:
 	var district := city.district_at(player.global_position)
 	_place.text = street if street != "" else district
 	_sub.text = (district + ", San Francisco") if street != "" else "San Francisco"
-	var mode := "Flying" if player.flying else ("Swimming - Space to climb out" if player.swimming else "On foot")
+	var mode := "%s  %d km/h%s" % [player.vehicle.title, roundi(player.vehicle.linear_velocity.length() * 3.6),
+			"  DRIFT" if player.vehicle.drifting else ""] if player.vehicle else "Flying" if player.flying else ("Swimming - Space to climb out" if player.swimming else "On foot")
 	var at := city.data.world_to_latlon(player.global_position)
 	_status.text = "%s\n%.5f N  %.5f W\n%s  -  %s graphics  -  %d fps" % [mode, at.x, -at.y, sky.mode, city.quality,
 			Engine.get_frames_per_second()]
