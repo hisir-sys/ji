@@ -8,6 +8,7 @@ extends Node3D
 
 var hud := SFHud.new()
 var life := SFLife.new()
+var reflections := SFReflections.new()
 var _place := 0
 var _arrival := {}          # where we are going while the ground there is built
 var _waited := 0.0
@@ -31,6 +32,8 @@ func _ready() -> void:
 	add_child(life)
 	life.setup(city, player)
 	landmarks.build(city.data)
+	add_child(reflections)
+	reflections.setup(city, sky, player)
 	_apply_quality("medium")
 	visit(0)
 

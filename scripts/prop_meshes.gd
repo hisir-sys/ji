@@ -12,6 +12,11 @@ var cars: Array[ArrayMesh] = []
 var cars_far: Array[ArrayMesh] = []
 var car_mats: Dictionary
 var lamp: ArrayMesh
+var hydrant: ArrayMesh
+var bin: ArrayMesh
+var meter: ArrayMesh
+var weed: ArrayMesh
+var utility_material: StandardMaterial3D
 var signal_pole: ArrayMesh
 var lamp_glass: StandardMaterial3D
 
@@ -34,6 +39,12 @@ func _init() -> void:
 		cars.append(_car(k, true, car_mats))
 		cars_far.append(_car(k, false, car_mats))
 	lamp = _lamp()
+	utility_material = _tinted(0.9)
+	utility_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	hydrant = _hydrant()
+	bin = _bin()
+	meter = _meter()
+	weed = _weed()
 	signal_pole = _signal()
 
 
@@ -43,6 +54,80 @@ static func _flat(colour: Color, rough: float, metal := 0.0) -> StandardMaterial
 	m.roughness = rough
 	m.metallic = metal
 	return m
+
+
+## A material that takes its colour from the vertices and from the instance.
+static func _tinted(rough: float, metal := 0.0) -> StandardMaterial3D:
+	var m := _flat(Color.WHITE, rough, metal)
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	return m
+
+
+func _hydrant() -> ArrayMesh:
+	# San Francisco hydrants are white with a coloured cap
+	var mesh := ArrayMesh.new()
+	var body := SurfaceTool.new()
+	body.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cylinder(body, Vector3.ZERO, Vector3(0, 0.08, 0), 0.19, 0.19, 10)
+	_cylinder(body, Vector3(0, 0.08, 0), Vector3(0, 0.55, 0), 0.13, 0.12, 10)
+	_cylinder(body, Vector3(-0.2, 0.38, 0), Vector3(0.2, 0.38, 0), 0.055, 0.055, 8)
+	_cylinder(body, Vector3(0, 0.34, 0), Vector3(0, 0.34, 0.2), 0.075, 0.075, 8)
+	_surface(body, mesh, _flat(Color(0.86, 0.85, 0.8), 0.45, 0.3))
+	var cap := SurfaceTool.new()
+	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cylinder(cap, Vector3(0, 0.55, 0), Vector3(0, 0.6, 0), 0.155, 0.14, 10)
+	_cylinder(cap, Vector3(0, 0.6, 0), Vector3(0, 0.72, 0), 0.13, 0.02, 10)
+	_surface(cap, mesh, _flat(Color(0.12, 0.3, 0.6), 0.45, 0.3))
+	return mesh
+
+
+func _bin() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var st := _tool(false)
+	_block(st, Vector3(0, 0.55, 0), Vector3(0.6, 0.92, 0.68))
+	_block(st, Vector3(0, 1.05, 0.02), Vector3(0.66, 0.09, 0.76))
+	_block(st, Vector3(0, 0.98, -0.42), Vector3(0.5, 0.05, 0.06))
+	st.generate_normals()
+	_surface(st, mesh, _tinted(0.55))
+	var wheels := SurfaceTool.new()
+	wheels.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in [-0.26, 0.26]:
+		_cylinder(wheels, Vector3(x - 0.04, 0.12, -0.3), Vector3(x + 0.04, 0.12, -0.3), 0.12, 0.12, 8)
+	_surface(wheels, mesh, _flat(Color(0.04, 0.04, 0.04), 0.9))
+	return mesh
+
+
+func _meter() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cylinder(st, Vector3.ZERO, Vector3(0, 1.05, 0), 0.035, 0.035, 7)
+	_cylinder(st, Vector3(-0.07, 1.2, 0), Vector3(0.07, 1.2, 0), 0.15, 0.15, 10)
+	_surface(st, mesh, _flat(Color(0.3, 0.32, 0.34), 0.4, 0.7))
+	return mesh
+
+
+func _weed() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 3:
+		var side := Vector3(cos(i * PI / 3.0), 0, sin(i * PI / 3.0)) * 0.2
+		var lean := Vector3(-side.z, 0, side.x) * 0.25
+		var q := [-side, side, side + lean + Vector3(0, 0.24, 0), -side + lean + Vector3(0, 0.24, 0)]
+		var uv := [Vector2(0.1, 0.75), Vector2(0.9, 0.75), Vector2(0.9, 0.2), Vector2(0.1, 0.2)]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(uv[k])
+			st.add_vertex(q[k])
+	var m := _tinted(0.9)
+	m.albedo_texture = load("res://assets/tex/leaf_scrub.png")
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.4
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_surface(st, mesh, m)
+	return mesh
 
 
 static func _cylinder(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, sides: int) -> void:
@@ -365,13 +450,9 @@ func _car(kind: int, detail: bool, mats: Dictionary) -> ArrayMesh:
 
 
 static func car_materials() -> Dictionary:
-	var paint := StandardMaterial3D.new()
-	paint.vertex_color_use_as_albedo = true
-	paint.metallic = 0.6
-	paint.roughness = 0.24
-	paint.clearcoat_enabled = true
-	paint.clearcoat_roughness = 0.04
-	var glass := _flat(Color(0.09, 0.12, 0.15), 0.03, 0.85)
+	var paint := ShaderMaterial.new()
+	paint.shader = load("res://shaders/car_paint.gdshader")
+	var glass := _flat(Color(0.3, 0.36, 0.42), 0.02, 0.95)
 	var head := _flat(Color(0.82, 0.84, 0.86), 0.08, 0.6)
 	var tail := _flat(Color(0.35, 0.012, 0.008), 0.1, 0.3)
 	return {"paint": paint, "glass": glass, "dark": _flat(Color(0.018, 0.018, 0.02), 0.55), "rubber": _flat(Color(0.012, 0.012, 0.012), 0.88),

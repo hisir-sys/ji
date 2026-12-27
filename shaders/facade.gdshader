@@ -53,7 +53,10 @@ void fragment() {
 	vec3 emit = vec3(0.0);
 	float glass = 0.0;
 
-	// rain streaks, grime and contact shadow
+	// sun-faded patches, rain streaks, grime and contact shadow
+	float blotch = mix(hash(vec3(floor(p.x * 0.55), floor(p.y * 0.7), seed + 11.0)), hash(vec3(floor(p.x * 1.9), floor(p.y * 2.3), seed)), 0.4);
+	wall *= 0.92 + 0.14 * mix(blotch, 0.5, clamp(px.x * 1.2, 0.0, 1.0));
+	wall *= 1.0 - 0.16 * smoothstep(1.6, 0.0, top - p.y) * hash(vec3(floor(p.x * 2.2), seed, 8.0));
 	float streak = hash(vec3(floor(p.x * 3.0), seed, 1.0));
 	wall *= 0.93 + 0.07 * mix(streak, 0.5, clamp(px.x * 3.0, 0.0, 1.0));
 	wall *= mix(0.62, 1.0, smoothstep(-0.3, 1.6, p.y));

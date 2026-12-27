@@ -58,21 +58,14 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 	sky = sky_
 	player = player_
 
-	# a soft darkening towards the corners of the picture
-	var vignette := TextureRect.new()
-	var fade := Gradient.new()
-	fade.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
-	fade.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.34)])
-	var disc := GradientTexture2D.new()
-	disc.gradient = fade
-	disc.fill = GradientTexture2D.FILL_RADIAL
-	disc.fill_from = Vector2(0.5, 0.5)
-	disc.fill_to = Vector2(1.08, 0.82)
-	vignette.texture = disc
-	vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(vignette)
-	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# grain, fringing and vignette over the 3D picture, under the writing
+	var film := ColorRect.new()
+	var look := ShaderMaterial.new()
+	look.shader = load("res://shaders/film.gdshader")
+	film.material = look
+	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(film)
+	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_place_control(_label(_place, 30), Control.PRESET_TOP_LEFT, Vector2(24, 16), Vector2(700, 40))
 	_place_control(_label(_sub, 18), Control.PRESET_TOP_LEFT, Vector2(24, 56), Vector2(700, 26))
 	_mini.city = city

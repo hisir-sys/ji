@@ -75,6 +75,7 @@ func _make_water() -> void:
 	sea.material_override = materials.water
 	sea.position = Vector3(data.x0 + data.tc * data.tile * 0.5, 0.0, data.z0 + data.tr * data.tile * 0.5)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sea.layers = 1 << (SFReflections.WATER_LAYER - 1)
 	add_child(sea)
 	for lake in data.lakes:
 		var m := MeshInstance3D.new()
@@ -82,6 +83,7 @@ func _make_water() -> void:
 		p.size = Vector2(lake.x1 - lake.x0, lake.z1 - lake.z0)
 		m.mesh = p
 		m.material_override = materials.water
+		m.layers = 1 << (SFReflections.WATER_LAYER - 1)
 		m.position = Vector3((lake.x0 + lake.x1) * 0.5, lake.level, (lake.z0 + lake.z1) * 0.5)
 		add_child(m)
 
@@ -212,6 +214,8 @@ func _attach(result: Dictionary) -> void:
 
 	if lod < 3:
 		_instance(node, result.walls.to_mesh(materials.facade), lod < 2)
+		if lod == 0:
+			_instance(node, result.trims.to_mesh(materials.facade), true)
 		_instance(node, result.roofs.to_mesh(materials.roof), lod == 0)
 		_instance(node, result.roads.to_mesh(materials.road), false)
 	var lamp_points := PackedVector3Array()
@@ -230,6 +234,13 @@ func _attach(result: Dictionary) -> void:
 				var buffer: PackedFloat32Array = result.cars[cell][shape]
 				_multi(node, props.cars[shape], buffer, true, true, 100.0)
 				_multi(node, props.cars_far[shape], buffer, true, false, 420.0, 100.0)
+		_instance(node, result.wires.to_mesh(props.utility_material), true)
+		for cell in result.clutter:
+			var sets: Array = result.clutter[cell]
+			_multi(node, props.hydrant, sets[StreetKit.HYDRANT], true, true, 190.0)
+			_multi(node, props.bin, sets[StreetKit.BIN], true, true, 170.0)
+			_multi(node, props.meter, sets[StreetKit.METER], true, false, 140.0)
+			_multi(node, props.weed, sets[StreetKit.WEED], true, false, 125.0)
 		_multi(node, props.lamp, result.lamps, false, false, 700.0)
 		_multi(node, props.signal_pole, result.signals, false, false, 600.0)
 		var f: PackedFloat32Array = result.lamps

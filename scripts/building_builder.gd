@@ -10,6 +10,8 @@ const TRIM := Color(20.0, 2.0, 4.0, 3.2)      # style 20: painted trim, no windo
 
 var walls: MeshData
 var roofs: MeshData
+## Ironwork and fittings: drawn like walls, but nothing bumps into them.
+var trims := MeshData.new()
 var detail := false
 
 
@@ -152,6 +154,8 @@ func add(bytes: PackedByteArray, at: int) -> int:
 			walls.quad(Vector3(a.x, top, a.y), Vector3(b.x, top, b.y), ib + up, ia + up,
 					Vector2.ZERO, Vector2(length, 0), Vector2(length, 0.25), Vector2(0, 0.25), size, paint, TRIM)
 		if not (f & 1) or mh > 0.05:
+			if detail and mh < 0.05 and wall_h > 6.0 and wall_h < 26.0 and length > 4.0 and style != Style.GLASS and style != Style.CIVIC:
+				_wall_units(Vector3(a.x, base, a.y), dir, out, length, wall_h, floor_h, seed * 31 + i, paint.a)
 			continue
 		var wooden := style == Style.HOUSE_SIDING or style == Style.APARTMENT or style == Style.HOUSE_STUCCO
 		if style != Style.GLASS and style != Style.PLAIN and style != Style.PYRAMID and style != Style.INDUSTRIAL and wall_h > 5.5 and length > 2.5:
@@ -169,6 +173,22 @@ func add(bytes: PackedByteArray, at: int) -> int:
 				if bays == 1 and length > 6.5:
 					centre = length * (0.3 if seed % 2 == 0 else 0.7)
 				_bay(Vector3(a.x, 0, a.y) + dir * centre, dir, out, base + floor_h - 0.1, eaves - 0.25, paint, Color(style, mat, 0.0, floor_h), base, roof_col)
+		var escapes := (style == Style.BRICK and seed % 4 != 0) or (style == Style.APARTMENT and seed % 3 == 0) or (style == Style.STONE_OFFICE and wall_h < 24.0 and seed % 2 == 0)
+		if escapes and not (bays_here and wall_h > floor_h + 2.6) and wall_h > floor_h * 2.5 and wall_h < 34.0 and length >= 6.0:
+			_fire_escape(Vector3(a.x, base, a.y), dir, out, length, wall_h, floor_h, seed, paint.a)
+		if ground == 2 and length > 2.6:
+			# a little porch roof over the front door
+			var spacing := 2.8 if style == Style.HOUSE_STUCCO else (2.6 if style == Style.APARTMENT else 2.3)
+			var n := maxf(1.0, floorf((length - 0.25) / spacing))
+			var cw := length / n
+			var door := (fposmod(float(seed), n) + 0.5) * cw
+			_slab(Vector3(a.x, base + 2.5, a.y) + dir * (door - 0.8), dir, out, 1.6, 0.55, 0.14, Color(0.9, 0.88, 0.82, paint.a))
+		if ground == 1 and length > 5.0:
+			# a sign hanging out over the pavement
+			var tint := Color.from_hsv(fmod(seed * 0.291 + i * 0.17, 1.0), 0.7, 0.6, paint.a)
+			var hang := Vector3(a.x, base + floor_h - 0.2, a.y) + dir * (0.7 + float(seed % 7) * 0.3)
+			_box(hang + out * 0.55, out * 0.38, Vector3(0, 0.55, 0), dir * 0.06, tint)
+			_box(hang + out * 0.12 + Vector3(0, 0.6, 0), out * 0.14, Vector3(0, 0.025, 0), dir * 0.025, IRON)
 		if ground == 1 and seed % 3 != 0 and length > 3.0:
 			# canvas awnings over the shopfronts
 			var hue := Color.from_hsv(fmod(seed * 0.137 + i * 0.31, 1.0), 0.6, 0.55, paint.a)
@@ -230,6 +250,77 @@ func add(bytes: PackedByteArray, at: int) -> int:
 					var i2 := roofs.vert(pc, normal, tangent, slope, tile_uv, roof_col, Color())
 					roofs.tri(i0, i2, i1)
 	return next
+
+
+const IRON := Color(0.14, 0.13, 0.13, 0.5)
+
+
+## A box given its centre and three half-axes.
+func _box(c: Vector3, x: Vector3, y: Vector3, z: Vector3, colour: Color) -> void:
+	if x.cross(y).dot(z) < 0.0:
+		z = -z
+	for face in [[z, x, y], [-z, -x, y], [x, -z, y], [-x, z, y], [y, x, -z], [-y, x, z]]:
+		var o: Vector3 = c + face[0]
+		var u: Vector3 = face[1]
+		var v: Vector3 = face[2]
+		var size := Vector2(u.length() * 2.0, v.length() * 2.0)
+		trims.quad(o - u - v, o + u - v, o + u + v, o - u + v, Vector2(0, 2), Vector2(size.x, 2), Vector2(size.x, 2 + size.y), Vector2(0, 2 + size.y), size, colour, TRIM)
+
+
+## A thin flat piece seen from both sides.
+func _blade(a: Vector3, along: Vector3, up: Vector3, colour: Color) -> void:
+	var size := Vector2(along.length(), up.length())
+	trims.quad(a, a + along, a + along + up, a + up, Vector2(0, 2), Vector2(size.x, 2), Vector2(size.x, 2 + size.y), Vector2(0, 2 + size.y), size, colour, TRIM)
+	trims.quad(a + along, a, a + up, a + along + up, Vector2(0, 2), Vector2(size.x, 2), Vector2(size.x, 2 + size.y), Vector2(0, 2 + size.y), size, colour, TRIM)
+
+
+## Iron fire escapes: a landing with railings at every floor and stairs zig-zagging between them.
+func _fire_escape(a: Vector3, dir: Vector3, out: Vector3, length: float, wall_h: float, floor_h: float, seed: int, alpha: float) -> void:
+	var iron := Color(IRON.r, IRON.g, IRON.b, alpha) if seed % 3 != 0 else Color(0.42, 0.14, 0.1, alpha)
+	var width := 3.4
+	var depth := 1.0
+	var centre := clampf(length * (0.3 if seed % 2 == 0 else 0.68), width * 0.5 + 0.4, length - width * 0.5 - 0.4)
+	var left := a + dir * (centre - width * 0.5)
+	var floors := int((wall_h - 0.4) / floor_h)
+	for k in range(1, floors):
+		var y := Vector3(0, k * floor_h + 0.1, 0)
+		var deck := left + y
+		_box(deck + dir * width * 0.5 + out * depth * 0.5, dir * width * 0.5, Vector3(0, 0.035, 0), out * depth * 0.5, iron)
+		# hand rail, mid rail and balusters
+		for h in [0.55, 1.02]:
+			_blade(deck + out * depth + Vector3(0, h, 0), dir * width, Vector3(0, 0.045, 0), iron)
+			for side in [0.0, width]:
+				_blade(deck + dir * side + Vector3(0, h, 0), out * depth, Vector3(0, 0.045, 0), iron)
+		var x := 0.0
+		while x <= width + 0.01:
+			_blade(deck + out * depth + dir * x, dir * 0.028, Vector3(0, 1.02, 0), iron)
+			x += width / 16.0
+		for side in [0.0, width]:
+			for j in 4:
+				_blade(deck + dir * side + out * depth * j / 4.0, out * 0.028, Vector3(0, 1.02, 0), iron)
+		if k < floors - 1:
+			var flip := k % 2 == 0
+			var foot := deck + dir * (width - 0.35 if flip else 0.35) + out * 0.3
+			var run := dir * (-2.3 if flip else 2.3) + Vector3(0, floor_h, 0)
+			_blade(foot, run, Vector3(0, 0.14, 0), iron)
+			_blade(foot + out * 0.55, run, Vector3(0, 0.14, 0), iron)
+			for step_i in 9:
+				var at := foot + run * ((step_i + 0.5) / 9.0)
+				_blade(at - dir * 0.11, dir * 0.22, out * 0.55, iron)
+
+
+## Air conditioners and a drain pipe on the walls that do not face the street.
+func _wall_units(a: Vector3, dir: Vector3, out: Vector3, length: float, wall_h: float, floor_h: float, seed: int, alpha: float) -> void:
+	var rng := (seed * 1103515245 + 12345) & 0x7fffffff
+	if rng % 3 == 0:
+		_box(a + dir * 0.35 + out * 0.07 + Vector3(0, wall_h * 0.5, 0), dir * 0.055, Vector3(0, wall_h * 0.5, 0), out * 0.055,
+				Color(0.45, 0.46, 0.46, alpha))
+	for k in (rng >> 3) % 4:
+		rng = (rng * 1103515245 + 12345) & 0x7fffffff
+		var x := 0.9 + float((rng >> 5) % 1000) / 1000.0 * (length - 1.8)
+		var floor_n := 1 + (rng >> 16) % maxi(1, int(wall_h / floor_h) - 1)
+		_box(a + dir * x + out * 0.17 + Vector3(0, floor_n * floor_h + 0.55, 0), dir * 0.36, Vector3(0, 0.22, 0), out * 0.17,
+				Color(0.72, 0.72, 0.7, alpha))
 
 
 ## A horizontal moulding: front, underside and top.

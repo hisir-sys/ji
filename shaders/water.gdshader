@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back;
 uniform sampler2D ripple : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D reflection : filter_linear, repeat_disable;
+uniform float reflection_on = 0.0;
 uniform vec3 deep : source_color = vec3(0.045, 0.13, 0.17);
 uniform vec3 shallow : source_color = vec3(0.09, 0.22, 0.22);
 varying vec3 wpos;
@@ -20,6 +22,13 @@ void fragment() {
 	NORMAL_MAP = vec3(n * 0.5 + 0.5, 1.0);
 	NORMAL_MAP_DEPTH = 0.8;
 	ROUGHNESS = mix(0.06, 0.22, far);
-	SPECULAR = 0.55;
-	METALLIC = 0.15;
+	// planar reflection of the city and sky, stronger at a glancing angle (sea level only)
+	float mirror = reflection_on * step(abs(wpos.y), 0.5);
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 4.0);
+	vec2 uv = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) + n * mix(0.035, 0.012, far);
+	EMISSION = texture(reflection, uv).rgb * fresnel * mirror;
+	ALBEDO *= 1.0 - fresnel * mirror * 0.8;
+	SPECULAR = mix(0.55, 0.12, mirror);
+	METALLIC = 0.0;
 }

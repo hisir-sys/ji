@@ -43,6 +43,8 @@ func _ready() -> void:
 	environment.fog_sky_affect = 0.0
 	environment.fog_sun_scatter = 0.18
 	environment.adjustment_enabled = true
+	environment.adjustment_saturation = 0.88
+	environment.adjustment_contrast = 1.05
 	set_mode("day")
 
 
@@ -106,14 +108,15 @@ func set_mode(value: String) -> void:
 		if mode == "day":
 			# mid afternoon: the sun sits lower than in the photograph, for long shadows
 			var flat := Vector2(direction.x, direction.z).normalized()
-			var high := deg_to_rad(33.0)
+			var high := deg_to_rad(27.0)
 			direction = Vector3(flat.x * cos(high), sin(high), flat.y * cos(high))
-			sun.light_color = Color(1.0, 0.85, 0.63)
-			sun.light_energy = 2.3
-			environment.ambient_light_energy = 0.75
-			environment.tonemap_exposure = 0.78
-			environment.fog_light_color = Color(0.72, 0.68, 0.66)
-			environment.fog_density = 0.00011
+			sun.light_color = Color(1.0, 0.82, 0.6)
+			sun.light_energy = 2.5
+			sun.light_angular_distance = 0.5
+			environment.ambient_light_energy = 0.7
+			environment.tonemap_exposure = 0.8
+			environment.fog_light_color = Color(0.82, 0.73, 0.64)
+			environment.fog_density = 0.00032
 			environment.adjustment_color_correction = _grade(1.0, 0.012)
 		else:
 			direction.y = maxf(direction.y, 0.13)

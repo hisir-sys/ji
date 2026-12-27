@@ -13,7 +13,9 @@ void vertex() {
 
 void fragment() {
 	vec4 t = texture(leaf, UV);
-	ALBEDO = t.rgb * COLOR.rgb * shade;
+	vec3 green = t.rgb * COLOR.rgb * shade;
+	// real leaves are duller and browner than a paint box green
+	ALBEDO = mix(vec3(dot(green, vec3(0.3, 0.6, 0.1))), green, 0.72) * vec3(0.95, 0.9, 0.85);
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
 	ROUGHNESS = 0.85;

@@ -33,12 +33,17 @@ static func build(data: CityData, t: Vector2i, lod: int) -> Dictionary:
 			break
 		at = builder.add_far(bytes, at) if lod == 2 else builder.add(bytes, at)
 	out.walls = walls
+	out.trims = builder.trims
 	out.roofs = roofs
 
 	var roads := MeshData.new()
 	var solid := PackedVector3Array()
 	var streets: Array = []
-	_roads(data, sections[3], lod, roads, roofs, solid, streets, heights, origin)
+	var wires := MeshData.new()
+	var clutter := {}
+	_roads(data, sections[3], lod, roads, roofs, solid, streets, heights, origin, wires, clutter)
+	out.wires = wires
+	out.clutter = clutter
 	out.roads = roads
 	out.streets = streets
 
@@ -206,7 +211,8 @@ static func _upright(mesh: MeshData, frames: Array, stations: PackedFloat32Array
 
 
 static func _roads(data: CityData, bytes: PackedByteArray, lod: int, roads: MeshData, roofs: MeshData,
-		solid: PackedVector3Array, streets: Array, heights: PackedFloat32Array, origin: Vector2) -> void:
+		solid: PackedVector3Array, streets: Array, heights: PackedFloat32Array, origin: Vector2, wires: MeshData,
+		clutter: Dictionary) -> void:
 	var at := 4
 	var classes := data.classes
 	for n in bytes.decode_u32(0):
@@ -270,6 +276,8 @@ static func _roads(data: CityData, bytes: PackedByteArray, lod: int, roads: Mesh
 			solid.append_array(deck.faces())
 		if lod < 2:
 			streets.append([street_name, pts, width, flags & 2 != 0, kind_name, walk, blocked, bridge])
+		if lod == 0 and not flags & 4:
+			StreetKit.dress(data, origin, streets[-1], dist, trim_a, trim_b, wires, clutter)
 
 		if bridge:
 			var orange := street_name == "Golden Gate Bridge"
