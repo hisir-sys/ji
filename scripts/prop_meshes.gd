@@ -44,7 +44,6 @@ func _init() -> void:
 		var grown := k != 3 and k != 4
 		trees.append(SFTreeMeshes.grown(k, bark, leaves[k]) if grown else _tree(k, bark, leaves[k], false))
 		trees_far.append(_tree(k, bark, leaves[k], true))
-	petals = SFTreeMeshes.petals()
 	car_mats = car_materials()
 	for k in CARS.size():
 		cars.append(_car(k, true, car_mats))
@@ -58,6 +57,7 @@ func _init() -> void:
 	weed = _weed()
 	lantern = _lantern()
 	signal_pole = _signal()
+	petals = SFTreeMeshes.petals()
 
 
 static func _flat(colour: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
