@@ -24,4 +24,5 @@ const LIST := [
 	{"name": "Sunset District", "at": [37.75360, -122.49400], "look": [37.75360, -122.50500]},
 	{"name": "Ocean Beach", "at": [37.75960, -122.51000], "look": [37.77700, -122.51300], "snap": false},
 	{"name": "Alcatraz", "at": [37.82600, -122.42220], "look": [37.82700, -122.42330], "snap": false},
+	{"name": "Japanese Tea Garden - koi pond", "at": [37.76994, -122.47012], "look": [37.76993, -122.46990], "snap": false},
 ]

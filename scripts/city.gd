@@ -77,7 +77,12 @@ func _make_water() -> void:
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sea.layers = 1 << (SFReflections.WATER_LAYER - 1)
 	add_child(sea)
+	var tea_garden := data.latlon_to_world(37.7701, -122.4704)
 	for lake in data.lakes:
+		# the Tea Garden's pond has clear water and koi of its own
+		if tea_garden.distance_to(Vector2((lake.x0 + lake.x1) * 0.5, (lake.z0 + lake.z1) * 0.5)) < 60.0:
+			add_child(SFKoiPond.new(data, lake))
+			continue
 		var m := MeshInstance3D.new()
 		var p := PlaneMesh.new()
 		p.size = Vector2(lake.x1 - lake.x0, lake.z1 - lake.z0)
