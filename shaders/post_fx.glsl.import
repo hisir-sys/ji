@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bgdxvtva6e758"
+path="res://.godot/imported/post_fx.glsl-800daf38773a40c5fc3ef7fc8dc75e50.res"
+
+[deps]
+
+source_file="res://shaders/post_fx.glsl"
+dest_files=["res://.godot/imported/post_fx.glsl-800daf38773a40c5fc3ef7fc8dc75e50.res"]
+
+[params]
+

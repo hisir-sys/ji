@@ -77,6 +77,9 @@ func _make_water() -> void:
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sea.layers = 1 << (SFReflections.WATER_LAYER - 1)
 	add_child(sea)
+	var steam := SFSteam.new()
+	steam.setup(data)
+	add_child(steam)
 	var tea_garden := data.latlon_to_world(37.7701, -122.4704)
 	for lake in data.lakes:
 		# the Tea Garden's pond has clear water and koi of its own

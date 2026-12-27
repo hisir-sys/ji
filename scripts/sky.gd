@@ -1,7 +1,7 @@
 @tool
 class_name SFSky
 extends Node3D
-## Day, sunset and night, lit from photographed (CC0) skies.
+## Day, sunset and night. By day the sky is computed (scattering air and drifting clouds) and lights the city.
 
 const MODES := ["day", "sunset", "night"]
 
@@ -10,12 +10,19 @@ var environment := Environment.new()
 var sun := DirectionalLight3D.new()
 
 var _suns: Dictionary
+var _post := SFPostFx.new()
+var _sky_material: ShaderMaterial
+var _clock := 0.0
+var _blur := true
 
 
 func _ready() -> void:
 	_suns = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sky/sun.json"))
 	var world := WorldEnvironment.new()
 	world.environment = environment
+	var compositor := Compositor.new()
+	compositor.compositor_effects = [_post]
+	world.compositor = compositor
 	add_child(world)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -33,9 +40,13 @@ func _ready() -> void:
 	environment.ssao_intensity = 2.8
 	environment.ssao_power = 1.6
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.65
-	environment.glow_bloom = 0.06
-	environment.glow_hdr_threshold = 1.15
+	environment.glow_intensity = 0.8
+	environment.glow_bloom = 0.085
+	environment.glow_hdr_threshold = 1.05
+	environment.set_glow_level(1, 0.6)
+	environment.set_glow_level(2, 0.9)
+	environment.set_glow_level(3, 0.8)
+	environment.set_glow_level(5, 0.5)
 	environment.ssr_max_steps = 48
 	environment.ssr_fade_in = 0.2
 	environment.fog_enabled = true
@@ -45,7 +56,27 @@ func _ready() -> void:
 	environment.adjustment_enabled = true
 	environment.adjustment_saturation = 0.88
 	environment.adjustment_contrast = 1.05
+	# thin mist that catches sun and lamp light (high quality only)
+	environment.volumetric_fog_density = 0.0045
+	environment.volumetric_fog_albedo = Color(0.95, 0.9, 0.84)
+	environment.volumetric_fog_anisotropy = 0.65
+	environment.volumetric_fog_length = 180.0
+	environment.volumetric_fog_ambient_inject = 0.2
+	environment.volumetric_fog_sky_affect = 0.0
 	set_mode("day")
+
+
+func _process(delta: float) -> void:
+	_clock = fmod(_clock + delta, 3600.0)
+	_post.clock = _clock
+	_post.motion_blur = 0.4 if _blur and not Engine.is_editor_hint() else 0.0
+	if _sky_material and mode != "night":
+		_sky_material.set_shader_parameter("clock", _clock)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_O:
+		_blur = not _blur
 
 
 ## A colour look-up table: warm highlights, cool shadows and a soft film curve.
@@ -75,6 +106,7 @@ static func _grade(warmth: float, lift: float) -> ImageTexture3D:
 func set_high_effects(on: bool) -> void:
 	environment.ssil_enabled = on
 	environment.ssr_enabled = on
+	environment.volumetric_fog_enabled = on
 	sun.directional_shadow_max_distance = 600.0 if on else 380.0
 
 
@@ -100,9 +132,15 @@ func set_mode(value: String) -> void:
 		environment.fog_density = 0.00012
 		environment.adjustment_color_correction = _grade(0.5, 0.0)
 	else:
-		var panorama := PanoramaSkyMaterial.new()
-		panorama.panorama = load("res://assets/sky/%s.hdr" % mode)
-		sky.sky_material = panorama
+		_sky_material = ShaderMaterial.new()
+		_sky_material.shader = load("res://shaders/sky.gdshader")
+		_sky_material.set_shader_parameter("clock", _clock)
+		_sky_material.set_shader_parameter("cover", _post.cloud_cover)
+		_sky_material.set_shader_parameter("brightness", 1.0 if mode == "day" else 0.85)
+		_sky_material.set_shader_parameter("fill", 2.0 if mode == "day" else 2.4)
+		sky.sky_material = _sky_material
+		# the sky changes all the time, so its light and reflections are refreshed all the time
+		sky.process_mode = Sky.PROCESS_MODE_REALTIME
 		var info: Dictionary = _suns[mode]
 		direction = Vector3(info.dir[0], info.dir[1], info.dir[2]).normalized()
 		if mode == "day":
@@ -113,8 +151,8 @@ func set_mode(value: String) -> void:
 			sun.light_color = Color(1.0, 0.82, 0.6)
 			sun.light_energy = 2.5
 			sun.light_angular_distance = 0.5
-			environment.ambient_light_energy = 0.7
-			environment.tonemap_exposure = 0.8
+			environment.ambient_light_energy = 1.15
+			environment.tonemap_exposure = 0.88
 			environment.fog_light_color = Color(0.82, 0.73, 0.64)
 			environment.fog_density = 0.00032
 			environment.adjustment_color_correction = _grade(1.0, 0.012)
@@ -122,13 +160,12 @@ func set_mode(value: String) -> void:
 			direction.y = maxf(direction.y, 0.13)
 			direction = direction.normalized()
 			sun.light_color = Color(1.0, 0.55, 0.28)
-			sun.light_energy = 1.7
-			environment.ambient_light_energy = 0.8
-			environment.tonemap_exposure = 0.68
+			sun.light_energy = 2.0
+			environment.ambient_light_energy = 1.4
+			environment.tonemap_exposure = 0.85
 			environment.fog_light_color = Color(0.88, 0.58, 0.45)
 			environment.fog_density = 0.00016
 			environment.adjustment_color_correction = _grade(1.25, 0.015)
-	sky.sky_material.set("energy_multiplier", 1.0)
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	# at night the dark sky gives almost no fill, so use the glow of the city instead
@@ -136,3 +173,8 @@ func set_mode(value: String) -> void:
 	environment.ambient_light_color = Color(0.22, 0.24, 0.36)
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	sun.look_at_from_position(Vector3.ZERO, -direction, Vector3.UP)
+	_post.sun_direction = direction
+	_post.sun_colour = sun.light_color
+	_post.shafts = {"day": 0.55, "sunset": 1.1, "night": 0.0}[mode]
+	_post.haze = 1.0 if mode == "day" else 0.0
+	_post.cloud_shadow = {"day": 0.65, "sunset": 0.45, "night": 0.0}[mode]
