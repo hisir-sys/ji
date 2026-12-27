@@ -84,7 +84,7 @@ func enter_vehicle(v: SFVehicle) -> void:
 	$Shape.disabled = true
 	arm.add_excluded_object(v.get_rid())
 	v.driven = true
-	v.use_door("L")
+	v.use_door("R" if v.spec.get("rhd", false) else "L")
 	v.sleeping = false
 	pivot.rotation = Vector3(-0.18, v.heading() + PI, 0.0)
 	_look_idle = 10.0
@@ -104,7 +104,8 @@ func leave_vehicle() -> void:
 	var from := v.global_position + Vector3(0, 1.0, 0)
 	var spot := v.global_position + Vector3(0, 1.8, 0)
 	var exit_door := "L"
-	for s: float in [1.0, -1.0]:
+	var driver_side := -1.0 if v.spec.get("rhd", false) else 1.0
+	for s: float in [driver_side, -driver_side]:
 		var to := from + side * s * gap
 		var query := PhysicsRayQueryParameters3D.create(from, to)
 		query.exclude = [get_rid(), v.get_rid()]

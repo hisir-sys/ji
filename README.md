@@ -42,6 +42,7 @@ Fifteen cars, three motorbikes and a scooter with suspension, tyre grip, driftin
 If you export a build, add `*.pack, *.gz, *.json, *.bin` to the export preset's include filter.
 
 ## Credits and licences
+- Supra: model supplied by the project owner, converted with `tools/obj_to_car.py`. Check its licence before sharing it.
 - Concept GT: "Car Concept" from the Khronos glTF Sample Assets, (c) Darmstadt Graphics Group, based on a CC0 model by
   Unity Fan. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ . Logo and number plate removed. Keep this credit.
 - Map data: (c) OpenStreetMap contributors, Open Database License (ODbL) 1.0,

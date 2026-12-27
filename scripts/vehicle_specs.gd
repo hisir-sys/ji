@@ -74,6 +74,7 @@ const CLASSIC := {"length": 5.0, "half": 0.97, "axle": 1.45, "wheel": 0.36, "cle
 const TRAFFIC := [SALOON, SUV, HATCH]
 
 const LIST := [
+	{"title": "Supra", "glb": "res://assets/cars/Supra.glb", "drifter": true, "mass": 1500.0, "accel": 11.0, "top_speed": 82.0, "grip": 1.2, "rhd": true, "seat": Vector3(-0.36, 0.28, -0.32)},
 	{"title": "Cobra", "glb": "res://assets/cars/Cobra.glb", "drifter": true, "mass": 1100.0, "accel": 11.5, "top_speed": 72.0, "grip": 1.15, "seat": Vector3(0.33, 0.28, -0.45)},
 	{"title": "R8", "glb": "res://assets/cars/R8.glb", "drive": "all", "mass": 1600.0, "accel": 11.0, "top_speed": 88.0, "grip": 1.35, "seat": Vector3(0.36, 0.28, -0.1)},
 	{"title": "Jaguar Mk2", "glb": "res://assets/cars/Jaguar_MK2.glb", "drifter": true, "mass": 1500.0, "accel": 6.5, "top_speed": 55.0, "grip": 1.0, "seat": Vector3(0.37, 0.46, -0.05)},
@@ -237,6 +238,7 @@ static func present(spec: Dictionary) -> bool:
 ## Cars rigged with Wheel_XX (holding Spin_XX and Caliper_XX) and Door_X nodes, facing +Z.
 static func _rigged(spec: Dictionary) -> Array:
 	var root: Node3D = load(spec.glb).instantiate()
+	_add_grain(root)
 	var box := AABB()
 	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		if m.name == "Body":
@@ -259,3 +261,25 @@ static func _rigged(spec: Dictionary) -> Array:
 		wheels.append({"node": node, "front": corner.begins_with("F"), "pos": node.position + Vector3(0, 0, shift)})
 	root.position.z += shift
 	return [root, wheels]
+
+
+## Fine surface grain for leather and rubber, which the model files give only as flat colours.
+static func _add_grain(root: Node) -> void:
+	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for i in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(i) as StandardMaterial3D
+			if not mat or mat.normal_enabled or not (mat.resource_name == "leather" or mat.resource_name == "tyre"):
+				continue
+			var noise := FastNoiseLite.new()
+			noise.noise_type = FastNoiseLite.TYPE_CELLULAR
+			noise.frequency = 0.09
+			var grain := NoiseTexture2D.new()
+			grain.noise = noise
+			grain.seamless = true
+			grain.as_normal_map = true
+			grain.bump_strength = 3.0
+			mat.normal_enabled = true
+			mat.normal_texture = grain
+			mat.normal_scale = 0.5
+			mat.uv1_triplanar = true
+			mat.uv1_scale = Vector3.ONE * 7.0
