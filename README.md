@@ -21,6 +21,8 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 | M | Full map (click to travel, right-click to set the GPS) |
 | N | Day, sunset, night |
 | G | Graphics: low, medium, high |
+| P | Rain on and off |
+| O | Motion blur on and off |
 | V / mouse wheel | First person / camera distance |
 | R / H / Esc | Back to start / help / release mouse |
 

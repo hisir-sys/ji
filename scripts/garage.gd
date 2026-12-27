@@ -113,7 +113,8 @@ func bring_next(road_reach := 14.0) -> SFVehicle:
 func _free_spot(at: Vector3, along: Vector3) -> Vector3:
 	for step in [0, 1, -1, 2, -2, 3, -3, 4, -4]:
 		var spot: Vector3 = at + along * (6.5 * step)
-		var clear := true
+		# not on top of the person it is being brought to
+		var clear := Vector2(spot.x - player.global_position.x, spot.z - player.global_position.z).length() >= 4.0
 		for v in vehicles:
 			if Vector2(v.global_position.x - spot.x, v.global_position.z - spot.z).length() < 5.5:
 				clear = false
