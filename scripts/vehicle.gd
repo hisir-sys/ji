@@ -294,7 +294,7 @@ func _find_brake_lamps(root: Node) -> void:
 	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in m.mesh.get_surface_count():
 			var mat := m.mesh.surface_get_material(i) as StandardMaterial3D
-			if mat and (mat.resource_name.begins_with("tail_light") or mat.resource_name == "rear_lamp"):
+			if mat and (mat.resource_name.begins_with("tail_light") or mat.resource_name in ["rear_lamp", "Back light Glass", "M_Red_Lens"]):
 				var own: StandardMaterial3D = mat.duplicate()
 				own.emission_enabled = true
 				own.emission = Color(1.0, 0.03, 0.02)
@@ -355,7 +355,7 @@ func _seat_rider() -> void:
 
 
 func _sound(delta: float, speed: float) -> void:
-	if not driven:
+	if not driven or spec.get("pedal", false):   # a bicycle has no engine
 		if _engine.playing:
 			_engine.stop()
 		return
