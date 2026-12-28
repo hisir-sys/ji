@@ -25,6 +25,14 @@ var cloud_shadow := 0.0
 var cloud_cover := 0.56
 var motion_blur := 0.4
 var clock := 0.0
+# cinematic finishing, tuned per quality tier by SFSky
+var sharpening := 0.0
+var vignette := 0.0
+var chroma := 0.0
+var split_tone := 0.0
+var rain := 0.0
+var flare := 0.0
+var night := 0.0
 
 var _rd: RenderingDevice
 var _shader := RID()
@@ -69,7 +77,7 @@ func _setup() -> bool:
 	state.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
 	state.min_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
 	_linear = _rd.sampler_create(state)
-	_params = _rd.uniform_buffer_create(240)
+	_params = _rd.uniform_buffer_create(256)
 	return true
 
 
@@ -124,9 +132,11 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	data.append_array(PackedFloat32Array([projection.x.x, projection.y.y, projection.get_z_near(), projection.get_z_far(),
 			sun_direction.x, sun_direction.y, sun_direction.z, clock,
 			sun_uv.x, sun_uv.y, rays, cloud_cover,
-			motion_blur * minf(1.0, Engine.get_frames_per_second() / 60.0), haze, cloud_shadow, 0.0,
+			motion_blur * minf(1.0, Engine.get_frames_per_second() / 60.0), haze, cloud_shadow, sharpening,
 			sun_colour.r, sun_colour.g, sun_colour.b, 1.0,
-			size.x, size.y, 1.0 / size.x, 1.0 / size.y]))
+			size.x, size.y, 1.0 / size.x, 1.0 / size.y,
+			vignette, 0.0, chroma, split_tone,
+			rain, flare, night, 0.0]))
 	var bytes := data.to_byte_array()
 	_rd.buffer_update(_params, 0, bytes.size(), bytes)
 

@@ -1,7 +1,7 @@
 #[compute]
 #version 450
 // Full-screen pass over the finished scene, before bloom and tone mapping: shadows of the drifting clouds,
-// shafts of sunlight, heat shimmer above hot streets and motion blur from the velocity buffer.
+// shafts of sunlight, heat shimmer, motion blur, rain streaks, lens flare and a light filmic grade.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(rgba16f, set = 0, binding = 0) uniform image2D out_image;
@@ -14,9 +14,11 @@ layout(set = 0, binding = 4, std140) uniform Params {
 	vec4 lens;            // projection x, projection y, near, far
 	vec4 sun;             // direction to the sun, clock in seconds
 	vec4 sun_screen;      // uv of the sun, strength of the shafts, cloud cover
-	vec4 amounts;         // motion blur, heat haze, cloud shadow, unused
+	vec4 amounts;         // motion blur, heat haze, cloud shadow, sharpening
 	vec4 sun_colour;
 	vec4 size;            // pixels, 1 / pixels
+	vec4 grade;           // vignette, unused, chromatic fringing, split-tone strength
+	vec4 weather;         // rain streaks, lens flare, night, unused
 } p;
 
 const vec3 WIND = vec3(27.0, 0.0, 13.0);
@@ -54,6 +56,21 @@ vec3 view_at(vec2 uv, float dist) {
 	return vec3((uv.x * 2.0 - 1.0) / p.lens.x, (1.0 - uv.y * 2.0) / p.lens.y, -1.0) * dist;
 }
 
+// one layer of thin, slanted rain streaks falling across the screen
+float rain_layer(vec2 uv, float t, float aspect, float cols, float speed, float seed) {
+	vec2 q = vec2(uv.x * aspect * cols + uv.y * 2.1, uv.y * 6.0);
+	q.y -= t * speed;
+	vec2 cell = floor(q);
+	vec2 f = fract(q);
+	float rnd = hash(cell + seed * 31.7);
+	float fx = 0.15 + 0.7 * hash(cell + 5.3 + seed);
+	float cy = fract(f.y + hash(cell + 11.7 + seed) * 7.0);
+	float len = 0.25 + 0.35 * hash(cell + 17.1 + seed);
+	float track = smoothstep(0.075, 0.0, abs(f.x - fx));
+	float body = smoothstep(0.0, len * 0.35, cy) * (1.0 - smoothstep(len * 0.55, len, cy));
+	return track * body * step(0.6, rnd);
+}
+
 void main() {
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (pixel.x >= int(p.size.x) || pixel.y >= int(p.size.y)) {
@@ -78,6 +95,13 @@ void main() {
 
 	vec4 base = textureLod(source, at, 0.0);
 	vec3 col = base.rgb;
+	// chromatic fringing towards the corners of the lens (top tiers; the film overlay adds a little on all)
+	if (p.grade.z > 0.0001) {
+		vec2 from_middle = uv - 0.5;
+		vec2 off = from_middle * dot(from_middle, from_middle) * p.grade.z * 0.0026;
+		col.r = textureLod(source, at - off, 0.0).r;
+		col.b = textureLod(source, at + off, 0.0).b;
+	}
 
 	// motion blur
 	if (p.amounts.x > 0.0) {
@@ -135,6 +159,58 @@ void main() {
 			tap += stride;
 		}
 		col += p.sun_colour.rgb * light / float(TAPS) * p.sun_screen.z * (sky ? 0.35 : 1.0);
+	}
+
+	// lens flare: soft glare, an anamorphic streak and a few faint ghosts along the sun-centre line
+	if (p.weather.y > 0.001 && p.sun_screen.z > 0.001) {
+		float aspect = p.size.x / p.size.y;
+		vec2 d = (uv - p.sun_screen.xy) * vec2(aspect, 1.0);
+		float r = length(d);
+		float core = exp(-r * r * 140.0) * 0.3 + exp(-r * 9.0) * 0.1;
+		float streak = exp(-abs(d.y) * 130.0) * exp(-abs(d.x) * 3.2) * 0.28;
+		vec3 glare = mix(p.sun_colour.rgb, vec3(1.0, 0.95, 0.85), 0.4);
+		float vis = smoothstep(0.0, 0.5, p.sun_screen.z);
+		col += glare * (core + streak) * p.weather.y * vis;
+		vec2 axis = vec2(0.5) - p.sun_screen.xy;
+		vec3 ghosts = vec3(0.0);
+		for (int i = 1; i <= 3; i++) {
+			float k = i == 1 ? 0.55 : (i == 2 ? 1.35 : 1.85);
+			vec2 gp = p.sun_screen.xy + axis * k;
+			float rad = 0.022 + 0.012 * float(i);
+			float disc = smoothstep(rad, rad * 0.55, length((uv - gp) * vec2(aspect, 1.0)));
+			vec3 gc = i == 1 ? vec3(1.0, 0.72, 0.42) : (i == 2 ? vec3(0.5, 0.8, 1.0) : vec3(0.8, 0.55, 1.0));
+			ghosts += gc * disc * (0.06 - 0.012 * float(i));
+		}
+		col += ghosts * p.weather.y * vis;
+	}
+
+	// screen-space rain: two layers of streaks in front of the camera, paler by day and warmer at night
+	if (p.weather.x > 0.001) {
+		float aspect = p.size.x / p.size.y;
+		float near_layer = rain_layer(uv, p.sun.w, aspect, 25.0, 6.2, 1.0);
+		float far_layer = rain_layer(uv, p.sun.w, aspect, 13.0, 4.6, 2.5);
+		vec3 tint = mix(vec3(0.6, 0.66, 0.76), vec3(0.92, 0.82, 0.68), p.weather.z);
+		col += tint * (near_layer * 0.65 + far_layer * 1.2) * p.weather.x * 0.42;
+	}
+
+	// light sharpening and local contrast (high and ultra)
+	if (p.amounts.w > 0.001) {
+		vec2 px = p.size.zw;
+		vec3 around = textureLod(source, at + vec2(px.x, 0.0), 0.0).rgb + textureLod(source, at - vec2(px.x, 0.0), 0.0).rgb
+				+ textureLod(source, at + vec2(0.0, px.y), 0.0).rgb + textureLod(source, at - vec2(0.0, px.y), 0.0).rgb;
+		col += clamp(col - around * 0.25, vec3(-0.16), vec3(0.16)) * 0.4 * p.amounts.w;
+	}
+
+	// cinematic split-tone (cool shadows, warm highlights) and a gentle lens vignette
+	if (p.grade.w > 0.001) {
+		float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float lt = l / (1.0 + l);
+		vec3 tint = mix(vec3(0.93, 0.985, 1.08), vec3(1.06, 1.0, 0.92), smoothstep(0.16, 0.62, lt));
+		col = mix(col, col * tint, p.grade.w);
+	}
+	if (p.grade.x > 0.001) {
+		vec2 c = (uv - 0.5) * vec2(mix(1.0, p.size.x / p.size.y, 0.35), 1.0);
+		col *= 1.0 - p.grade.x * smoothstep(0.2, 0.85, dot(c, c));
 	}
 
 	imageStore(out_image, pixel, vec4(col, base.a));

@@ -9,6 +9,8 @@ uniform sampler2D ground_ao : hint_default_white, filter_linear, repeat_disable;
 uniform float ao_strength = 0.85;
 uniform vec2 tile_origin;
 
+global uniform float wetness;
+
 varying vec3 wpos;
 varying vec3 wnormal;
 
@@ -53,9 +55,11 @@ void fragment() {
 	}
 	// broad tonal variation so large lawns and slopes do not tile visibly
 	col *= 0.72 + 1.1 * texture(ground_color, vec3(wpos.xz / 137.0, 4.0)).g;
-	ALBEDO = col;
+	// rain: wet ground darkens and takes on a soft sheen
+	float wet_f = clamp((wetness - 0.12) / 0.88, 0.0, 1.0);
+	ALBEDO = col * mix(1.0, 0.78, wet_f);
 	NORMAL_MAP = nm;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.15;
+	ROUGHNESS = mix(0.95, 0.55, wet_f);
+	SPECULAR = mix(0.15, 0.4, wet_f);
 	AO = mix(1.0, texture(ground_ao, (wpos.xz - tile_origin + 4.0) / 520.0).r, ao_strength);
 }

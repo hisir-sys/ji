@@ -19,6 +19,7 @@ var _post := SFPostFx.new()
 var _sky_material: ShaderMaterial
 var _clock := 0.0
 var _blur := true
+var _wet := false
 
 
 func _ready() -> void:
@@ -44,14 +45,18 @@ func _ready() -> void:
 	environment.ssao_radius = 2.0
 	environment.ssao_intensity = 2.8
 	environment.ssao_power = 1.6
+	# controlled HDR bloom: only genuinely bright things (lamps, sunlit chrome, the sun) glow, so
+	# facing the sun or a row of lanterns stays crisp instead of washing the frame out
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.8
-	environment.glow_bloom = 0.085
-	environment.glow_hdr_threshold = 1.05
-	environment.set_glow_level(1, 0.6)
-	environment.set_glow_level(2, 0.9)
-	environment.set_glow_level(3, 0.8)
-	environment.set_glow_level(5, 0.5)
+	environment.glow_intensity = 0.6
+	environment.glow_bloom = 0.02
+	environment.glow_hdr_threshold = 1.75
+	environment.glow_hdr_scale = 2.0
+	environment.glow_hdr_luminance_cap = 5.0
+	environment.glow_strength = 0.95
+	var glow_levels: Array[float] = [0.35, 0.7, 0.6, 0.3, 0.1, 0.0, 0.0]
+	for i in glow_levels.size():
+		environment.set_glow_level(i, glow_levels[i])
 	environment.ssr_max_steps = 48
 	environment.ssr_fade_in = 0.2
 	environment.fog_enabled = true
@@ -149,12 +154,40 @@ func set_quality(value: String) -> void:
 		RenderingServer.directional_soft_shadow_filter_set_quality(filter[tier])
 		RenderingServer.positional_soft_shadow_filter_set_quality(filter[tier])
 		RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192][tier], true)
-	# the full-screen compute pass (cloud shadows, light shafts, haze, motion blur) is skipped on low
+	# the full-screen compute pass (cloud shadows, light shafts, haze, motion blur, lens grade) is skipped on low
 	_post.enabled = not low
 	_post.needs_motion_vectors = not low
 	if low:
 		_post.motion_blur = 0.0
+	_apply_post()
 	set_mode(mode)
+
+
+## Cinematic finishing in the compute pass: sharpening, split-tone, vignette and lens fringing on
+## high/ultra, rain streaks on every tier that runs the pass. Low runs no pass at all (film shader only).
+func _apply_post() -> void:
+	var tier: int = maxi(QUALITY_LEVELS.find(quality), 0)
+	_post.sharpening = [0.0, 0.0, 1.0, 1.0][tier]
+	_post.split_tone = [0.0, 0.0, 0.55, 0.7][tier]
+	_post.vignette = [0.0, 0.0, 0.14, 0.2][tier]
+	_post.chroma = [0.0, 0.0, 0.45, 0.8][tier]
+	_post.flare = [0.0, 0.0, 1.0, 1.3][tier]
+	_post.rain = (1.0 if _wet else 0.0) * (0.0 if tier == 0 else (0.75 if tier == 1 else 1.0))
+
+
+## Turns the rain-slicked look on or off: wetter, cooler air and streaks in the post pass.
+## Re-runs set_mode so the dry air and grading come back cleanly when the rain stops.
+func set_wet(on: bool) -> void:
+	_wet = on
+	set_mode(mode)
+
+
+func _apply_weather() -> void:
+	if not _wet:
+		return
+	environment.fog_density *= 1.8
+	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.55, 0.6, 0.66), 0.45)
+	environment.adjustment_saturation *= 0.94
 
 
 ## Radiance size and refresh cadence of the sky, which drive ambient light and reflections.
@@ -163,9 +196,10 @@ func set_quality(value: String) -> void:
 func _tune_sky(sky: Sky, tier: int) -> void:
 	sky.radiance_size = [Sky.RADIANCE_SIZE_64, Sky.RADIANCE_SIZE_128,
 			Sky.RADIANCE_SIZE_256, Sky.RADIANCE_SIZE_256][tier]
-	if sky.sky_material is ShaderMaterial:
+	if sky.sky_material is ShaderMaterial and mode != "night":
 		(sky.sky_material as ShaderMaterial).set_shader_parameter("cloud_steps", [5, 8, 14, 14][tier])
-		# the sky changes all the time: refresh it every frame on the top tiers, spread it over frames below
+	# the sky changes all the time: refresh it every frame on the top tiers, spread it over frames below
+	if sky.sky_material is ShaderMaterial:
 		sky.process_mode = Sky.PROCESS_MODE_REALTIME if tier >= 2 else Sky.PROCESS_MODE_INCREMENTAL
 
 
@@ -177,25 +211,32 @@ func set_high_effects(on: bool) -> void:
 func set_mode(value: String) -> void:
 	mode = value
 	var tier: int = maxi(QUALITY_LEVELS.find(quality), 0)
+	var rich: bool = tier >= 2
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	var direction: Vector3
+	environment.adjustment_saturation = 0.92 if rich else 0.88
+	environment.adjustment_contrast = 1.08 if rich else 1.05
 	if mode == "night":
-		var night := ProceduralSkyMaterial.new()
-		night.sky_top_color = Color(0.006, 0.01, 0.028)
-		night.sky_horizon_color = Color(0.055, 0.05, 0.07)
-		night.ground_horizon_color = Color(0.04, 0.035, 0.045)
-		night.ground_bottom_color = Color(0.008, 0.008, 0.012)
-		night.sun_angle_max = 0.0
-		sky.sky_material = night
+		# moonlit sky: stars, a faint Milky Way and a moon on the same bearing as the cool fill light
+		_sky_material = ShaderMaterial.new()
+		_sky_material.shader = load("res://shaders/sky_night.gdshader")
+		_sky_material.set_shader_parameter("fill", 2.0)
 		direction = Vector3(0.35, 0.6, -0.45).normalized()
-		sun.light_color = Color(0.55, 0.65, 0.95)
-		sun.light_energy = 0.3
+		_sky_material.set_shader_parameter("moon_dir", direction)
+		sky.sky_material = _sky_material
+		sun.light_color = Color(0.58, 0.68, 0.98)
+		sun.light_energy = 0.32
 		environment.ambient_light_energy = 1.0
 		environment.tonemap_exposure = 1.25
 		environment.fog_light_color = Color(0.07, 0.065, 0.085)
 		environment.fog_density = 0.00012
+		environment.adjustment_contrast = 1.08
 		environment.adjustment_color_correction = _grade(0.5, 0.0)
+		environment.glow_intensity = 0.62
+		environment.glow_bloom = 0.014
+		environment.glow_hdr_threshold = 1.45
+		environment.glow_hdr_luminance_cap = 4.0
 	else:
 		_sky_material = ShaderMaterial.new()
 		_sky_material.shader = load("res://shaders/sky.gdshader")
@@ -219,6 +260,10 @@ func set_mode(value: String) -> void:
 			environment.fog_light_color = Color(0.82, 0.73, 0.64)
 			environment.fog_density = 0.00032
 			environment.adjustment_color_correction = _grade(1.0, 0.012)
+			environment.glow_intensity = 0.55
+			environment.glow_bloom = 0.018
+			environment.glow_hdr_threshold = 1.8
+			environment.glow_hdr_luminance_cap = 5.0
 		else:
 			direction.y = maxf(direction.y, 0.13)
 			direction = direction.normalized()
@@ -229,11 +274,15 @@ func set_mode(value: String) -> void:
 			environment.fog_light_color = Color(0.88, 0.58, 0.45)
 			environment.fog_density = 0.00016
 			environment.adjustment_color_correction = _grade(1.25, 0.015)
+			environment.glow_intensity = 0.65
+			environment.glow_bloom = 0.026
+			environment.glow_hdr_threshold = 1.55
+			environment.glow_hdr_luminance_cap = 5.0
 	_tune_sky(sky, tier)
 	# SDFGI is for daylight bounce: under a near-black night sky it only washes out the dark, so the
 	# city's own lamps and emissive windows do the work at night.
 	environment.sdfgi_enabled = tier == 3 and sdfgi_allowed and mode != "night"
-	if tier >= 2:
+	if rich:
 		# AgX compresses highlights harder, so open the exposure up a little to keep the same brightness
 		environment.tonemap_exposure *= 1.12
 	elif tier == 0:
@@ -253,3 +302,6 @@ func set_mode(value: String) -> void:
 	_post.shafts = {"day": 0.55, "sunset": 1.1, "night": 0.0}[mode]
 	_post.haze = 1.0 if mode == "day" else 0.0
 	_post.cloud_shadow = {"day": 0.65, "sunset": 0.45, "night": 0.0}[mode]
+	_post.night = 1.0 if mode == "night" else 0.0
+	_apply_weather()
+	_apply_post()

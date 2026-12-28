@@ -20,5 +20,5 @@ void fragment() {
 	ROUGHNESS = mix(0.35, 0.7, paper);
 	METALLIC = (1.0 - paper) * 0.6;
 	BACKLIGHT = base * paper * 0.9;
-	EMISSION = base * paper * ribs * (0.18 + 3.2 * night_amount);
+	EMISSION = base * paper * ribs * (0.14 + 2.35 * night_amount);
 }

@@ -211,6 +211,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("rain_toggle"):
 		_wet = not _wet
 		RenderingServer.global_shader_parameter_set("wetness", 1.0 if _wet else 0.12)
+		sky.set_wet(_wet)
 		# wet streets need reflections of the whole street, not only of the sky
 		_update_ssr()
 		ambience.set_rain(_wet)

@@ -12,6 +12,7 @@ uniform float layer_luma[10];
 uniform float relief[10];          // metres from the face to the deepest joint
 uniform int parallax_steps = 28;   // ray-march steps for parallax occlusion (lowered on low graphics)
 global uniform float night_amount;
+global uniform float wetness;
 
 varying flat vec4 info;
 
@@ -261,6 +262,13 @@ void fragment() {
 		rough = 0.85;
 		through = wall * 0.8;
 	}
+
+	// rain: wet walls darken (less on glass), turn glossier and show run-off streaks
+	float wet_f = clamp((wetness - 0.12) / 0.88, 0.0, 1.0);
+	wall *= mix(1.0 - 0.25 * wet_f, 1.0 - 0.06 * wet_f, glass);
+	wall *= 1.0 - 0.10 * wet_f * streak;
+	rough = mix(rough, max(0.08, rough * 0.4), wet_f * (1.0 - glass));
+	spec = mix(spec, min(spec + 0.15, 0.8), wet_f * (1.0 - glass));
 
 	ALBEDO = wall;
 	BACKLIGHT = through;

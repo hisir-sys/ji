@@ -129,7 +129,10 @@ void sky() {
 		vec3 dir = EYEDIR;
 		vec3 col = air(dir, sun);
 		float c = dot(dir, sun);
-		col += sun_through(sun) * smoothstep(0.99996, 0.99999, c) * 40.0;
+		// compact sun disc with a soft, controlled aureole: bright enough to glow, never a white-out
+		col += sun_through(sun) * smoothstep(0.99990, 0.99997, c) * 9.0;
+		col += sun_through(sun) * vec3(1.0, 0.92, 0.8) * pow(max(c, 0.0), 420.0) * 0.55;
+		col += sun_through(sun) * vec3(1.0, 0.85, 0.7) * pow(max(c, 0.0), 48.0) * 0.07;
 		vec4 cl = HALF_RES_COLOR;
 		col = col * cl.a + cl.rgb;
 		// below the horizon: the dim colour of the ground
