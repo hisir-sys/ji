@@ -123,7 +123,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	data.append_array(PackedFloat32Array([projection.x.x, projection.y.y, projection.get_z_near(), projection.get_z_far(),
 			sun_direction.x, sun_direction.y, sun_direction.z, clock,
 			sun_uv.x, sun_uv.y, rays, cloud_cover,
-			motion_blur, haze, cloud_shadow, 0.0,
+			motion_blur * minf(1.0, Engine.get_frames_per_second() / 60.0), haze, cloud_shadow, 0.0,
 			sun_colour.r, sun_colour.g, sun_colour.b, 1.0,
 			size.x, size.y, 1.0 / size.x, 1.0 / size.y]))
 	var bytes := data.to_byte_array()

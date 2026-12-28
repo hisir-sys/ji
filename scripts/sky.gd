@@ -69,7 +69,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_clock = fmod(_clock + delta, 3600.0)
 	_post.clock = _clock
-	_post.motion_blur = 0.4 if _blur and not Engine.is_editor_hint() else 0.0
+	_post.motion_blur = 0.12 if _blur and not Engine.is_editor_hint() else 0.0
 	if _sky_material and mode != "night":
 		_sky_material.set_shader_parameter("clock", _clock)
 

@@ -46,8 +46,9 @@ func _init() -> void:
 		trees_far.append(_tree(k, bark, leaves[k], true))
 	car_mats = SFCarMesh.materials()
 	for k in SFCarMesh.TRAFFIC_COUNT:
-		cars.append(SFCarMesh.build(SFVehicleSpecs.TRAFFIC[k], 1, car_mats, true))
-		cars_far.append(SFCarMesh.build(SFVehicleSpecs.TRAFFIC[k], 2, car_mats, true))
+		var shape: String = ["saloon", "suv", "hatch"][k]
+		cars.append(_traffic_car("res://assets/traffic/%s_near.glb" % shape))
+		cars_far.append(_traffic_car("res://assets/traffic/%s_far.glb" % shape))
 	lamp = _lamp()
 	utility_material = _tinted(0.9)
 	utility_material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -352,4 +353,22 @@ func _signal() -> ArrayMesh:
 			m.emission = colours[i]
 			m.emission_energy_multiplier = 2.0
 		_surface(light, mesh, m)
+	return mesh
+
+
+## A light copy of a real car model, one surface per material. Only the paint takes each car's colour.
+func _traffic_car(path: String) -> ArrayMesh:
+	var looks := {
+		"paint": _tinted(0.22, 0.6), "glass": _flat(Color(0.03, 0.04, 0.05), 0.04, 0.8),
+		"black": _flat(Color(0.015, 0.015, 0.017), 0.45), "tyre": _flat(Color(0.012, 0.012, 0.012), 0.85),
+		"metal": _flat(Color(0.6, 0.61, 0.63), 0.3, 0.9), "red": _flat(Color(0.35, 0.0, 0.0), 0.2),
+	}
+	var mesh := ArrayMesh.new()
+	var root: Node3D = load(path).instantiate()
+	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for i in part.mesh.get_surface_count():
+			var name_ := part.mesh.surface_get_material(i).resource_name
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part.mesh.surface_get_arrays(i))
+			mesh.surface_set_material(mesh.get_surface_count() - 1, looks[name_])
+	root.free()
 	return mesh

@@ -39,7 +39,7 @@ func animate(_delta: float, speed: float) -> void:
 
 ## Poses this same person sitting: hips at `hip`, hands and feet on the given points (all in this node's parent space,
 ## facing +Z). `lean` tips the back forward, in radians.
-func sit(hip: Vector3, lean: float, hand: Vector3, foot: Vector3) -> void:
+func sit(hip: Vector3, lean: float, hand: Vector3, foot: Vector3, foot_right: Variant = null) -> void:
 	_player.stop()
 	var found := find_children("*", "Skeleton3D", true, false)
 	if found.is_empty():
@@ -66,7 +66,7 @@ func sit(hip: Vector3, lean: float, hand: Vector3, foot: Vector3) -> void:
 		var mirror := Vector3(x, 1, 1)
 		var n: String = "Bip01 %s " % side[0]
 		_reach(skel, n + "UpperArm", n + "Forearm", n + "Hand", into * (hand * mirror - position), dir.call(Vector3(x * 0.8, -1.0, -0.2)))
-		_reach(skel, n + "Thigh", n + "Calf", n + "Foot", into * (foot * mirror + Vector3(0, 0.08, 0) - position), dir.call(Vector3(x * 0.15, 0.5, 1.0)))
+		_reach(skel, n + "Thigh", n + "Calf", n + "Foot", into * ((foot_right if x < 0.0 and foot_right != null else foot * mirror) + Vector3(0, 0.08, 0) - position), dir.call(Vector3(x * 0.15, 0.5, 1.0)))
 
 
 static func _turn(skel: Skeleton3D, bone: String, by: Quaternion) -> void:

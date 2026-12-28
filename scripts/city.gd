@@ -242,8 +242,8 @@ func _attach(result: Dictionary) -> void:
 		for cell in result.cars:
 			for shape in 3:
 				var buffer: PackedFloat32Array = result.cars[cell][shape]
-				_multi(node, props.cars[shape], buffer, true, true, 100.0)
-				_multi(node, props.cars_far[shape], buffer, true, false, 420.0, 100.0)
+				_multi(node, props.cars[shape], buffer, true, true, 55.0)
+				_multi(node, props.cars_far[shape], buffer, true, false, 420.0, 55.0)
 		_instance(node, result.wires.to_mesh(props.utility_material), true)
 		for cell in result.clutter:
 			var sets: Array = result.clutter[cell]

@@ -18,6 +18,17 @@ static func build(spec: Dictionary) -> Array:
 		var m := MeshInstance3D.new()
 		m.mesh = mesh
 		body.add_child(m)
+	for side in 2:
+		if done.pedals[side].is_empty():
+			continue
+		var pedal := Node3D.new()
+		pedal.name = "PedalL" if side == 0 else "PedalR"
+		for entry: Array in done.pedals[side]:
+			var m := MeshInstance3D.new()
+			m.mesh = entry[0]
+			pedal.add_child(m)
+		pedal.position.x = done.pedals[side][0][1]
+		body.add_child(pedal)
 	var wheels: Array = []
 	for w: Dictionary in done.wheels:
 		var steer := Node3D.new()
@@ -43,6 +54,7 @@ static func _place(node: Node3D, root: Node3D) -> Transform3D:
 
 static func _prepare(spec: Dictionary) -> Dictionary:
 	var root: Node3D = load(spec.glb).instantiate()
+	root.scale = Vector3.ONE * float(spec.get("scale", 1.0))
 	var surfaces: Array = []   # {arrays (in vehicle space), material, wheel (-1 = not known yet)}
 	var hubs: Array = []       # {pos, radius, width, inner}
 	var named: Array = root.find_children("Wheel_*", "Node3D", true, false)
@@ -77,6 +89,23 @@ static func _prepare(spec: Dictionary) -> Dictionary:
 	else:
 		hubs = _find_tyres(surfaces, spec.tyre)
 
+	var pedals: Array = [[], []]
+	if spec.has("pedals"):
+		for s: Dictionary in surfaces.duplicate():
+			if s.material and s.material.resource_name == spec.pedals:
+				surfaces.erase(s)
+				var index := _indices(s.arrays)
+				var v: PackedVector3Array = s.arrays[Mesh.ARRAY_VERTEX]
+				for side in 2:
+					var mine := PackedInt32Array()
+					var middle := AABB()
+					for i in range(0, index.size(), 3):
+						if (v[index[i]].x < 0.0) == (side == 1):
+							middle = AABB(v[index[i]], Vector3.ZERO) if mine.is_empty() else middle.expand(v[index[i]])
+							mine.append_array(index.slice(i, i + 3))
+					if not mine.is_empty():
+						pedals[side].append([_mesh(s, mine, middle.get_center()), middle.get_center().x])
+
 	var buckets: Array = []
 	for k in hubs.size() + 1:
 		buckets.append([])
@@ -91,6 +120,8 @@ static func _prepare(spec: Dictionary) -> Dictionary:
 			if not split[k].is_empty():
 				buckets[k].append(_mesh(s, split[k], hubs[k - 1].pos if k > 0 else Vector3.ZERO))
 	root.free()
+	if spec.has("paint_parts"):
+		buckets = _paint(buckets, spec.paint_parts)
 
 	var front_z := -INF
 	var rear_z := INF
@@ -105,7 +136,7 @@ static func _prepare(spec: Dictionary) -> Dictionary:
 	var body: Array = []
 	for mesh: ArrayMesh in buckets[0]:
 		body.append(_shifted(mesh, shift))
-	return {"body": body, "wheels": wheels, "axle": (front_z - rear_z) * 0.5, "wheel": hubs[0].radius,
+	return {"pedals": pedals, "shift": shift, "body": body, "wheels": wheels, "axle": (front_z - rear_z) * 0.5, "wheel": hubs[0].radius,
 			"half": absf(hubs[0].pos.x) + 0.14, "length": box.size.z, "height": box.end.y}
 
 
@@ -226,3 +257,46 @@ static func _shifted(mesh: ArrayMesh, shift: Vector3) -> ArrayMesh:
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	out.surface_set_material(0, mesh.surface_get_material(0))
 	return out
+
+
+## For a model that came with no materials: give it tyres, metal, paintwork and a leather seat.
+static func _paint(buckets: Array, parts: Dictionary) -> Array:
+	var metal := _material(Color(0.24, 0.245, 0.255), 0.75, 0.34)
+	var looks := {"paint": _material(Color(0.33, 0.004, 0.008), 0.55, 0.14), "leather": _material(Color(0.035, 0.018, 0.01), 0.0, 0.6)}
+	var rubber := _material(Color(0.012, 0.012, 0.012), 0.0, 0.85)
+	var out: Array = []
+	for k in buckets.size():
+		var meshes: Array = []
+		for mesh: ArrayMesh in buckets[k]:
+			var arrays := mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var index := _indices(arrays)
+			var split := {}
+			for i in range(0, index.size(), 3):
+				var c := (v[index[i]] + v[index[i + 1]] + v[index[i + 2]]) / 3.0
+				var key := "metal"
+				if k > 0:
+					# wheels are measured from their hub
+					if Vector2(c.y, c.z).length() > 0.295:
+						key = "tyre"
+				else:
+					for part: String in parts:
+						for box: AABB in parts[part]:
+							if box.has_point(c):
+								key = part
+				if not split.has(key):
+					split[key] = PackedInt32Array()
+				split[key].append_array(index.slice(i, i + 3))
+			for key: String in split:
+				var material: Material = rubber if key == "tyre" else looks.get(key, metal)
+				meshes.append(_mesh({"arrays": arrays, "material": material}, split[key], Vector3.ZERO))
+		out.append(meshes)
+	return out
+
+
+static func _material(colour: Color, metallic: float, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colour
+	m.metallic = metallic
+	m.roughness = rough
+	return m
