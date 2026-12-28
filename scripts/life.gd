@@ -4,12 +4,17 @@ extends Node3D
 
 const CARS := 34
 const PEOPLE := 14
+## Low graphics keep fewer cars and people alive around the player.
+const LOW_CARS := 18
+const LOW_PEOPLE := 8
 const CAR_REACH := 240.0
 const PERSON_REACH := 85.0
 
 var city: SFCity
 var player: SFPlayer
 var enabled := true
+
+var _low := false
 
 var _cars: Array = []
 var _people: Array = []
@@ -37,6 +42,18 @@ func setup(city_: SFCity, player_: SFPlayer) -> void:
 		node.custom_aabb = AABB(Vector3(-20000, -100, -20000), Vector3(40000, 1000, 40000))
 		add_child(node)
 		_meshes.append(node)
+
+
+func set_quality(value: String) -> void:
+	_low = value == "low"
+
+
+func _car_target() -> int:
+	return LOW_CARS if _low else CARS
+
+
+func _people_target() -> int:
+	return LOW_PEOPLE if _low else PEOPLE
 
 
 static func _key(p: Vector3) -> Vector2i:
@@ -178,9 +195,10 @@ func _process(delta: float) -> void:
 
 func _drive(delta: float) -> void:
 	var here := player.global_position
-	while _cars.size() < CARS:
+	var target_cars := _car_target()
+	while _cars.size() < target_cars:
 		# fill the whole area at first, afterwards only out of sight
-		var car := _place(8.0 if _cars.size() < CARS / 2 and _next_look == 1 else 90.0, CAR_REACH, false)
+		var car := _place(8.0 if _cars.size() < target_cars / 2 and _next_look == 1 else 90.0, CAR_REACH, false)
 		if car.is_empty():
 			break
 		car.cruise = _rng.randf_range(7.0, 12.5)
@@ -227,7 +245,7 @@ func _drive(delta: float) -> void:
 		_solid(car, mm.get_instance_transform(counts[shape]), here)
 		counts[shape] += 1
 	_cars = keep
-	if _cars.size() > CARS / 2:
+	if _cars.size() > target_cars / 2:
 		_next_look = 0
 	for shape in 3:
 		_meshes[shape].multimesh.visible_instance_count = counts[shape]
@@ -235,7 +253,8 @@ func _drive(delta: float) -> void:
 
 func _walk(delta: float) -> void:
 	var here := player.global_position
-	if _people.size() < PEOPLE:
+	var cam := get_viewport().get_camera_3d()
+	if _people.size() < _people_target():
 		var person := _place(6.0, PERSON_REACH, true)
 		if not person.is_empty():
 			var body := SFHuman.new()
@@ -258,7 +277,14 @@ func _walk(delta: float) -> void:
 		keep.append(person)
 		body.position = person.pos
 		body.rotation.y = lerp_angle(body.rotation.y, atan2(person.forward.x, person.forward.z), 1.0 - exp(-6.0 * delta))
-		body.animate(delta, 0.0 if close else person.speed)
+		# Frustum culling for pedestrians: anyone well outside the camera view stops animating its
+		# skeleton (the expensive part) and is hidden until it re-enters the view or comes close.
+		var at: Vector3 = person.pos
+		var in_view: bool = close or cam == null or at.distance_to(here) < 14.0 \
+				or cam.is_position_in_frustum(at + Vector3(0, 0.95, 0))
+		body.visible = in_view
+		if in_view:
+			body.animate(delta, 0.0 if close else person.speed)
 	_people = keep
 
 

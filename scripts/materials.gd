@@ -63,6 +63,21 @@ func _init(data: CityData) -> void:
 	water.set_shader_parameter("ripple", ripple)
 
 
+## Quality-dependent shader tuning: low graphics shorten the facade ray-march (parallax occlusion);
+## the top tiers keep the full depth. The wall and trim surfaces share this material, so one call
+## covers every building.
+func set_quality(value: String) -> void:
+	var steps := 28
+	if value == "low":
+		steps = 6
+	elif value == "medium":
+		steps = 14
+	elif value == "high":
+		steps = 22
+	if facade:
+		facade.set_shader_parameter("parallax_steps", steps)
+
+
 static func _shader(name: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/%s.gdshader" % name)

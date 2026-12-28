@@ -3,12 +3,15 @@ class_name TileBuilder
 extends RefCounted
 ## Builds all vertex data for one tile at one level of detail. Runs on worker threads.
 ## lod 0 = everything near the player, 1 = buildings and streets, 2 = building shapes, 3 = ground only.
+## detail_level 0 (low graphics) skips the fine LOD 0 fittings and thins trees and parked cars.
 
 const PAVED_PATH := 1
+const BAKE := 65             # baked ambient occlusion grid per tile (8 m spacing)
+const BAKE_STEP := 8.0
 
 
-static func build(data: CityData, t: Vector2i, lod: int) -> Dictionary:
-	var out := {"t": t, "lod": lod}
+static func build(data: CityData, t: Vector2i, lod: int, detail_level := 1) -> Dictionary:
+	var out := {"t": t, "lod": lod, "detail": detail_level}
 	var origin := data.tile_origin(t)
 	if lod == 3:
 		out.terrain = _terrain_coarse(data, origin)
@@ -24,7 +27,8 @@ static func build(data: CityData, t: Vector2i, lod: int) -> Dictionary:
 
 	var walls := MeshData.new()
 	var roofs := MeshData.new()
-	var builder := BuildingBuilder.new(walls, roofs, lod == 0)
+	# low graphics build the near walls without fire escapes, bays, cornices and rooftop clutter
+	var builder := BuildingBuilder.new(walls, roofs, lod == 0 and detail_level > 0)
 	var bytes: PackedByteArray = sections[2]
 	var at := 4
 	for i in bytes.decode_u32(0):
@@ -47,18 +51,211 @@ static func build(data: CityData, t: Vector2i, lod: int) -> Dictionary:
 	out.roads = roads
 	out.streets = streets
 
+	if lod < 2:
+		# Light baking: sample the building massing into a per-tile ambient light map once, on the
+		# worker thread. The terrain and road shaders read it as AO, so ground near walls never
+		# relies on screen-space occlusion alone. The same boxes feed the occlusion culler.
+		var boxes := _massing(bytes, origin)
+		out.occluders = _occluders(boxes, origin)
+		out.ao = _bake_ambient(boxes, heights, origin)
+
 	if lod == 0:
 		var faces := walls.faces()
 		faces.append_array(solid)
 		out.solid = faces
 		_paths(sections[9], roads, roofs)
-		out.cars = _cars(sections[5], origin)
+		out.cars = _cars(sections[5], origin, detail_level)
 		out.lamps = _instances(sections[6], 4, 1.0)
 		out.signals = _instances(sections[7], 5, 1.0)
 		_crossings(sections[8], roads)
+		# Draw call batching / trim sheet: ironwork and fittings (trims) are painted by the same
+		# facade shader as the walls, so they are merged into the wall surface after the collision
+		# triangles have been read. One material, one surface, one draw call per tile.
+		if not builder.trims.idx.is_empty():
+			walls.append(builder.trims)
+			builder.trims = MeshData.new()
+			out.trims = builder.trims
 	if lod < 2:
-		out.trees = _trees(data, sections[4], lod, origin)
+		out.trees = _trees(data, sections[4], lod, origin, detail_level)
 	return out
+
+
+# ------------------------------------------------------------------ building massing, baked light and occluders
+## Reads every building record once for its massing box: [x0, z0, x1, z1, bottom, top, footprint].
+static func _massing(bytes: PackedByteArray, origin: Vector2) -> Array:
+	var out: Array = []
+	var at := 4
+	for i in bytes.decode_u32(0):
+		var base := bytes.decode_float(at)
+		var h := bytes.decode_float(at + 4)
+		var mh := bytes.decode_float(at + 8)
+		var count := bytes.decode_u16(at + 27)
+		var start := at + 29
+		at = start + count * 9
+		if count < 3:
+			continue
+		var ring := bytes.slice(start, start + count * 8).to_float32_array()
+		var pts := PackedVector2Array()
+		pts.resize(count)
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for k in count:
+			var q := Vector2(ring[k * 2], ring[k * 2 + 1])
+			pts[k] = q
+			lo = lo.min(q)
+			hi = hi.max(q)
+		var bottom := base + mh if mh > 0.05 else base - 0.5
+		var top := base + h
+		# only sizeable blocks cast baked occlusion; sheds, signs and spires are left out
+		if top - bottom < 7.0 or (hi.x - lo.x) * (hi.y - lo.y) < 36.0:
+			continue
+		out.append([lo.x, lo.y, hi.x, hi.y, bottom, top, pts])
+	return out
+
+
+## One closed prism per tall, sizeable building, following the real footprint polygon (local to the
+## tile origin). Exact footprints mean occluders never over-cover a street the building does not hide.
+static func _occluders(boxes: Array, origin: Vector2) -> Array:
+	var verts := PackedVector3Array()
+	var index := PackedInt32Array()
+	for b in boxes:
+		var top: float = b[5]
+		var bottom: float = b[4]
+		# only tall, sizeable blocks are worth rasterizing as occluders; sheds and signs are left out
+		if top - bottom < 12.0 or (float(b[2]) - float(b[0])) * (float(b[3]) - float(b[1])) < 80.0:
+			continue
+		var src: PackedVector2Array = b[6]
+		var ring := PackedVector2Array()
+		for q in src:
+			var p := Vector2(q.x - origin.x, q.y - origin.y)
+			if ring.is_empty() or ring[ring.size() - 1].distance_squared_to(p) > 0.0004:
+				ring.append(p)
+		if ring.size() > 1 and ring[0].distance_squared_to(ring[ring.size() - 1]) <= 0.0004:
+			ring.resize(ring.size() - 1)
+		var count := ring.size()
+		if count < 3:
+			continue
+		var area := 0.0
+		for i in count:
+			area += ring[i].x * ring[(i + 1) % count].y - ring[(i + 1) % count].x * ring[i].y
+		if absf(area) < 2.0:
+			continue
+		var y0 := bottom - 0.5
+		var y1 := top + 0.25
+		var base := verts.size()
+		for p in ring:
+			verts.append(Vector3(p.x, y0, p.y))
+		for p in ring:
+			verts.append(Vector3(p.x, y1, p.y))
+		var sgn := 1.0 if area > 0.0 else -1.0
+		for i in count:
+			var j := (i + 1) % count
+			var d := ring[j] - ring[i]
+			var out := Vector3(d.y, 0.0, -d.x) * sgn
+			_face(index, verts, base + i, base + j, base + count + j, out)
+			_face(index, verts, base + i, base + count + j, base + count + i, out)
+		# top and bottom caps from the ear-clipping triangulator; fall back to a box cap if it fails
+		var tris := Geometry2D.triangulate_polygon(ring)
+		if not tris.is_empty():
+			for k in tris.size() / 3:
+				var a := tris[k * 3]
+				var c := tris[k * 3 + 1]
+				var e := tris[k * 3 + 2]
+				_face(index, verts, base + count + a, base + count + c, base + count + e, Vector3.UP)
+				_face(index, verts, base + a, base + c, base + e, Vector3.DOWN)
+		else:
+			var x0: float = float(b[0]) - origin.x
+			var z0: float = float(b[1]) - origin.y
+			var x1: float = float(b[2]) - origin.x
+			var z1: float = float(b[3]) - origin.y
+			var extra := verts.size()
+			for y in [y1, y0]:
+				verts.append(Vector3(x0, y, z0))
+				verts.append(Vector3(x1, y, z0))
+				verts.append(Vector3(x1, y, z1))
+				verts.append(Vector3(x0, y, z1))
+			_face(index, verts, extra, extra + 1, extra + 2, Vector3.UP)
+			_face(index, verts, extra, extra + 2, extra + 3, Vector3.UP)
+			_face(index, verts, extra + 4, extra + 5, extra + 6, Vector3.DOWN)
+			_face(index, verts, extra + 4, extra + 6, extra + 7, Vector3.DOWN)
+	if verts.is_empty():
+		return []
+	return [verts, index]
+
+
+## Appends one triangle wound so its front face looks along `out`. Godot's front faces are clockwise
+## seen from outside, so the right-hand-rule normal (v1-v0)x(v2-v0) has to point the other way.
+static func _face(index: PackedInt32Array, verts: PackedVector3Array, a: int, b: int, c: int, out: Vector3) -> void:
+	var n := (verts[b] - verts[a]).cross(verts[c] - verts[a])
+	if n.dot(out) > 0.0:
+		index.append(a); index.append(c); index.append(b)
+	else:
+		index.append(a); index.append(b); index.append(c)
+
+
+## Bakes a 65 x 65 ambient occlusion map for the tile from the ground heights and building roofs.
+## Each sample looks along eight compass directions for the highest horizon within 48 m.
+static func _bake_ambient(boxes: Array, heights: PackedFloat32Array, origin: Vector2) -> Image:
+	var n := BAKE
+	var top := PackedFloat32Array()
+	top.resize(n * n)
+	var ground := PackedFloat32Array()
+	ground.resize(n * n)
+	for j in n:
+		for i in n:
+			var g := _height(heights, origin, origin.x + i * BAKE_STEP, origin.y + j * BAKE_STEP)
+			ground[j * n + i] = g
+			top[j * n + i] = g
+	for b in boxes:
+		var y: float = b[5]
+		var pts: PackedVector2Array = b[6]
+		var i0 := clampi(int(floor((float(b[0]) - origin.x) / BAKE_STEP)), 0, n - 1)
+		var i1 := clampi(int(ceil((float(b[2]) - origin.x) / BAKE_STEP)), 0, n - 1)
+		var j0 := clampi(int(floor((float(b[1]) - origin.y) / BAKE_STEP)), 0, n - 1)
+		var j1 := clampi(int(ceil((float(b[3]) - origin.y) / BAKE_STEP)), 0, n - 1)
+		for j in range(j0, j1 + 1):
+			for i in range(i0, i1 + 1):
+				if Geometry2D.is_point_in_polygon(Vector2(origin.x + i * BAKE_STEP, origin.y + j * BAKE_STEP), pts):
+					var k := j * n + i
+					if y > top[k]:
+						top[k] = y
+	const S := 0.70710678
+	var dirs := [Vector2(1, 0), Vector2(S, S), Vector2(0, 1), Vector2(-S, S), Vector2(-1, 0), Vector2(-S, -S), Vector2(0, -1), Vector2(S, -S)]
+	var ao := PackedFloat32Array()
+	ao.resize(n * n)
+	for j in n:
+		for i in n:
+			var g := ground[j * n + i]
+			var occluded := 0.0
+			for d in dirs:
+				var horizon := 0.0
+				for s in range(1, 7):
+					var qx := i + roundi(d.x * s)
+					var qz := j + roundi(d.y * s)
+					if qx < 0 or qz < 0 or qx >= n or qz >= n:
+						break
+					var rise := top[qz * n + qx] - g
+					if rise > 0.0:
+						var slope := rise / (s * BAKE_STEP)
+						if slope > horizon:
+							horizon = slope
+				occluded += clampf(horizon * 0.85, 0.0, 1.0)
+			ao[j * n + i] = 1.0 - 0.78 * occluded / 8.0
+	var img := Image.create(n, n, false, Image.FORMAT_L8)
+	for j in n:
+		for i in n:
+			var sum := 0.0
+			var cnt := 0
+			for dj in [-1, 0, 1]:
+				for di in [-1, 0, 1]:
+					var x: int = i + int(di)
+					var z: int = j + int(dj)
+					if x >= 0 and z >= 0 and x < n and z < n:
+						sum += ao[z * n + x]
+						cnt += 1
+			var v := sum / cnt
+			img.set_pixel(i, j, Color(v, v, v, 1.0))
+	return img
 
 
 # ------------------------------------------------------------------ ground
@@ -467,11 +664,14 @@ const CAR_PAINT := [Color(0.85, 0.86, 0.87), Color(0.05, 0.05, 0.06), Color(0.42
 
 
 ## Instance buffers for parked cars: [cell][body shape], cells being 128 m squares so detail can change with distance.
-static func _cars(bytes: PackedByteArray, origin: Vector2) -> Dictionary:
+## Low graphics keep every second car (instance thinning, a cheap density LOD).
+static func _cars(bytes: PackedByteArray, origin: Vector2, detail_level := 1) -> Dictionary:
 	var f := bytes.to_float32_array()
 	var out := {}
 	for i in f.size() / 6:
 		var k := i * 6
+		if detail_level == 0 and i % 2 == 1:
+			continue
 		var basis := Basis(Vector3.UP, f[k + 3]) * Basis(Vector3.RIGHT, -f[k + 4])
 		var size := 0.96 + 0.08 * fposmod(f[k] * 0.713, 1.0)
 		var shape := int(fposmod(f[k] * 1.37 + f[k + 2] * 2.11, 1.0) * 100.0)
@@ -490,7 +690,8 @@ static func _cell(origin: Vector2, x: float, z: float) -> int:
 
 
 ## Instance buffers for trees: [cell][species]; only the near level is split into cells.
-static func _trees(data: CityData, bytes: PackedByteArray, lod: int, origin: Vector2) -> Dictionary:
+## Low graphics halve the near trees and keep a quarter of the middle-distance ones.
+static func _trees(data: CityData, bytes: PackedByteArray, lod: int, origin: Vector2, detail_level := 1) -> Dictionary:
 	var f := bytes.to_float32_array()
 	var out := {}
 	var tea_garden := data.latlon_to_world(37.7701, -122.4704)
@@ -499,6 +700,8 @@ static func _trees(data: CityData, bytes: PackedByteArray, lod: int, origin: Vec
 		var k := i * 5
 		# thin out the woods in the middle distance
 		if lod == 1 and i % 2 == 1:
+			continue
+		if detail_level == 0 and ((lod == 1 and i % 4 == 2) or (lod == 0 and i % 2 == 1)):
 			continue
 		var kind := int(f[k + 4])
 		var scale := f[k + 3] * (1.25 if lod == 1 else 1.0)

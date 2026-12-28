@@ -1,10 +1,10 @@
-# SF Real Map (Godot 4.4 or newer)
+# SF Real Map (Godot 4.8 or newer)
 
 San Francisco at true scale (1 unit = 1 metre), built from real street, building and elevation data.
 
 ## Run it
 1. Clone this repo (or Code > Download ZIP and unzip it).
-2. Open Godot 4.4+ (standard build), click Import, pick `project.godot`.
+2. Open Godot 4.8+ (standard build), click Import, pick `project.godot`.
 3. Wait for the first import to finish, then press F5.
 
 ## Controls
@@ -20,13 +20,34 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 | T / Shift+T | Next / previous place |
 | M | Full map (click to travel, right-click to set the GPS) |
 | N | Day, sunset, night |
-| G | Graphics: low, medium, high |
+| G | Graphics: low, medium, high, ultra |
 | P | Rain on and off |
 | O | Motion blur on and off |
 | V / mouse wheel | First person / camera distance |
 | R / H / Esc | Back to start / help / release mouse |
 
-Needs a graphics card with Vulkan (Forward+). If it runs slowly, press G until it says "low".
+Needs a graphics card with Vulkan (Forward+). The first launch picks a starting tier from the GPU name
+(integrated, mobile, entry-level and software adapters start on `low`, everything else on `medium`); press G to
+cycle tiers at any time. To force a tier, launch with `-- --quality=low` (or `medium`, `high`, `ultra`).
+
+## Graphics and performance
+| Tier | What you get |
+|---|---|
+| low | 67% render scale with FSR 1.0 upscaling, FXAA, no MSAA, 2-split 140 m shadows, 1024 positional shadow atlas, SSAO / SSIL / SSR / volumetric fog / post pass off, 64 px sky radiance refreshed incrementally, 5 cloud march steps, no reflection probe or water mirror, 8 lamp lights, shortest city LOD distances, thinned trees and parked cars, near walls built without fire escapes, bays and cornices, 6-step facade parallax, shorter car and clutter draw ranges, 18 traffic cars, 8 pedestrians, quieter wind layer, 2x anisotropy, aggressive mesh LOD |
+| medium | 100% render scale, 2x MSAA, 4-split 420 m shadows, 2048 positional shadow atlas, SSAO, SSR only on rain-slicked streets, 128 px sky radiance, 8 cloud steps, 4x anisotropy, half-resolution water mirror, 16 lamp lights |
+| high | AgX tonemapping, 4x MSAA, 600 m 4-split shadows with high-quality soft filtering and a 4096 shadow atlas, SSIL, SSR, volumetric fog, full cloud-shadow / haze / light-shaft / motion-blur pass, 256 px realtime sky radiance with 14 cloud steps, 8x anisotropy, live reflection probe and 3/4-resolution water mirror, 24 lamp lights, 22-step parallax |
+| ultra | Everything in high plus SDFGI cascaded global illumination (day and sunset; skipped on weak adapters that cannot run it), 64-step SSR, longer volumetric fog and 800 m shadows with the 8192 shadow atlas, 16x anisotropy, full-resolution water mirror, 32 lamp lights, longest city LOD distances and far plane, 28-step parallax |
+
+How it stays fast on weak PCs and detailed on strong ones:
+- **Streaming LOD with hysteresis**: city tiles switch between four detail levels, and only drop or gain a level once clearly past a boundary, so tiles at a boundary do not rebuild back and forth.
+- **Frustum culling**: the engine culls instances against the camera; in addition only street lamps inside the view frustum receive one of the pooled dynamic lights, and pedestrians well outside the view stop animating their skeletons and are hidden until they come back into view.
+- **Occlusion culling**: tall, sizeable building footprints are extruded into closed prism occluders per tile (`ArrayOccluder3D`), so whole blocks hidden behind downtown towers are skipped.
+- **Light baking**: on worker threads each tile bakes a 65 x 65 ambient occlusion map from the building massing and an eight-direction horizon scan; terrain and road shaders sample it as `AO`, so streets next to tall walls get contact shading even without SSAO.
+- **Mesh quantization**: procedurally built meshes are stored with Godot's compressed vertex attributes (`ARRAY_FLAG_COMPRESS_ATTRIBUTES`); the custom channel stays full-precision RGBA float because the shaders read exact values from it.
+- **Draw call batching and trim sheets**: window walls and the shared trim-sheet ironwork, awnings and fittings of a tile are merged into a single surface and material after the collision triangles have been read.
+- **Procedural generation**: city tiles, facades, streets, terrain, clouds and the soundscape are all generated in code from the map data.
+- **Audio synthesis**: `scripts/audio_synth.gd` synthesizes looping 16-bit PCM city hum, wind and rain beds at startup; no audio files are shipped for ambience.
+- **Tree shaking / detail stripping**: low graphics skip the fine near-tile fittings entirely, thin trees and parked cars, and far car meshes only appear on their long-range visibility range; replaced tile nodes are freed, and the rain voice only plays while rain is fading out.
 
 ## Vehicles
 Fifteen cars, three motorbikes and a scooter with suspension, tyre grip, drifting, tyre smoke and skid marks

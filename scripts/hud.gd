@@ -11,7 +11,7 @@ V   first / third person     wheel   zoom
 M   city map (click: travel, right-click: GPS)
 T / Shift+T   next / previous sight
 N   day / sunset / night
-G   graphics: low / medium / high
+G   graphics: low / medium / high / ultra
 P   rain on / off
 E   get in / out     B   bring the next car or bike
     W/S throttle and brake   A/D steer

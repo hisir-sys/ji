@@ -10,6 +10,7 @@ uniform sampler2DArray wall_normal : hint_normal, filter_linear_mipmap, repeat_e
 uniform sampler2DArray wall_rough : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float layer_luma[10];
 uniform float relief[10];          // metres from the face to the deepest joint
+uniform int parallax_steps = 28;   // ray-march steps for parallax occlusion (lowered on low graphics)
 global uniform float night_amount;
 
 varying flat vec4 info;
@@ -51,14 +52,15 @@ void fragment() {
 	float depth_m = trim_only ? 0.0 : relief[li];
 	float fade = 1.0 - smoothstep(16.0, 28.0, -VERTEX.z);
 	if (depth_m > 0.0 && fade > 0.0) {
-		float steps = mix(28.0, 10.0, clamp(v.z, 0.0, 1.0));
+		int max_steps = clamp(parallax_steps, 4, 28);
+		float steps = mix(float(max_steps), float(max_steps) * 0.36, clamp(v.z, 0.0, 1.0));
 		float step_d = 1.0 / steps;
 		vec2 shift = vec2(-v.x, v.y) / max(v.z, 0.25) * depth_m * fade / scale * step_d;
 		float ray = 0.0;
 		float here = 1.0 - textureGrad(wall_rough, vec3(tuv, layer), tdx, tdy).g;
 		float before = here;
 		for (int i = 0; i < 28; i++) {
-			if (ray >= here) break;
+			if (i >= max_steps || ray >= here) break;
 			before = here - ray;
 			tuv += shift;
 			ray += step_d;

@@ -4,6 +4,9 @@ render_mode cull_back;
 uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray ground_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D surf_map : filter_nearest, repeat_disable;
+// Baked ambient occlusion for this tile (65 x 65, 8 m spacing), computed from the building massing.
+uniform sampler2D ground_ao : hint_default_white, filter_linear, repeat_disable;
+uniform float ao_strength = 0.85;
 uniform vec2 tile_origin;
 
 varying vec3 wpos;
@@ -54,4 +57,5 @@ void fragment() {
 	NORMAL_MAP = nm;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
+	AO = mix(1.0, texture(ground_ao, (wpos.xz - tile_origin + 4.0) / 520.0).r, ao_strength);
 }

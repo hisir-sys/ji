@@ -47,9 +47,9 @@ func _process(delta: float) -> void:
 		return
 	var wanted := city.quality != "low"
 	_probe.visible = wanted
-	# behind the wheel on high quality the probe rides with the car and redraws every frame: moving reflections
+	# behind the wheel on the top tiers the probe rides with the car and redraws every frame: moving reflections
 	var car: SFVehicle = player.vehicle
-	var live := wanted and city.quality == "high" and car != null and not car.bike
+	var live := wanted and city.quality in ["high", "ultra"] and car != null and not car.bike
 	_show_on_probe(car if live else null)
 	_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS if live else ReflectionProbe.UPDATE_ONCE
 	if live:
@@ -83,7 +83,13 @@ func _process(delta: float) -> void:
 	city.materials.water.set_shader_parameter("reflection_on", 1.0 if on else 0.0)
 	if not on:
 		return
-	var size := Vector2i(get_viewport().get_visible_rect().size * (0.5 if city.quality == "medium" else 0.75))
+	# mirror resolution scales with the graphics tier: half on medium, three quarters on high, full on ultra
+	var mirror := 0.5
+	if city.quality == "high":
+		mirror = 0.75
+	elif city.quality == "ultra":
+		mirror = 1.0
+	var size := Vector2i(get_viewport().get_visible_rect().size * mirror)
 	if _view.size != size:
 		_view.size = size
 	# the same camera seen from under the water; its picture comes out upside down
@@ -94,7 +100,7 @@ func _process(delta: float) -> void:
 	_camera.h_offset = camera.h_offset
 	_camera.v_offset = -camera.v_offset
 	_camera.near = camera.near
-	_camera.far = 2500.0
+	_camera.far = 3600.0 if city.quality == "ultra" else 2500.0
 
 
 ## Takes the driven car out of the probe's view (and puts the last one back).

@@ -89,7 +89,8 @@ static func _floats(t: Transform3D) -> PackedFloat32Array:
 
 
 func _render_callback(_type: int, render_data: RenderData) -> void:
-	if _rd == null or not _setup():
+	# `enabled` is CompositorEffect's own switch; low graphics turn the pass off so it costs nothing
+	if not enabled or _rd == null or not _setup():
 		return
 	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 	var scene := render_data.get_render_scene_data() as RenderSceneDataRD

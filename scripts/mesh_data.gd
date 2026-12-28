@@ -44,7 +44,10 @@ func quad(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, uv0: Vector2, uv1:
 	tri(a, f, e)
 
 
-func to_mesh(material: Material) -> ArrayMesh:
+## Turns the vertex arrays into one surface. `compress` enables Godot's mesh attribute compression
+## (16-bit normals/tangents and tightly packed attributes), cutting vertex memory and bandwidth on
+## low-end GPUs. The custom0 channel stays RGBA float, as the facade and road shaders read exact values.
+func to_mesh(material: Material, compress := true) -> ArrayMesh:
 	if idx.is_empty():
 		return null
 	var arrays := []
@@ -58,10 +61,31 @@ func to_mesh(material: Material) -> ArrayMesh:
 	arrays[Mesh.ARRAY_CUSTOM0] = custom
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if compress:
+		flags |= Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	mesh.surface_set_material(0, material)
 	return mesh
+
+
+## Appends another batch of geometry to this one (draw call batching). Indices are rebased so
+## both sets of triangles share a single surface and material.
+func append(other: MeshData) -> void:
+	if other.idx.is_empty():
+		return
+	var base := v.size()
+	v.append_array(other.v)
+	n.append_array(other.n)
+	t.append_array(other.t)
+	uv.append_array(other.uv)
+	uv2.append_array(other.uv2)
+	col.append_array(other.col)
+	custom.append_array(other.custom)
+	idx.resize(idx.size() + other.idx.size())
+	var at := idx.size() - other.idx.size()
+	for i in other.idx.size():
+		idx[at + i] = base + other.idx[i]
 
 
 ## Collision triangles.

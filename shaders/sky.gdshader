@@ -7,6 +7,7 @@ uniform float clock = 0.0;
 uniform float cover = 0.56;
 uniform float brightness = 1.0;
 uniform float fill = 2.0;          // the light the sky gives the city, compared with how bright it looks
+uniform int cloud_steps = 14;      // march steps through the cloud layer (lowered on low graphics)
 
 const vec3 BETA_R = vec3(0.0058, 0.0135, 0.0331);
 const float BETA_M = 0.0045;
@@ -89,7 +90,9 @@ vec4 clouds(vec3 eye, vec3 dir, vec3 sun) {
 	float far = (HIGH - eye.y) / dir.y;
 	float span = min(far - near, 2200.0);
 	const int STEPS = 14;
-	float step_len = span / float(STEPS);
+	int steps = clamp(cloud_steps, 2, STEPS);
+	// fewer steps on low graphics take longer strides through the same cloud slab
+	float step_len = span / float(steps);
 	float t = near + step_len * hash(dir.xz * 731.0);
 	vec3 sunlit = sun_through(sun) * vec3(1.0, 0.96, 0.9);
 	vec3 shade = air(vec3(0.0, 1.0, 0.0), sun) * 1.1 + vec3(0.1, 0.11, 0.14) * clamp(sun.y * 2.0, 0.1, 1.0);
@@ -98,6 +101,9 @@ vec4 clouds(vec3 eye, vec3 dir, vec3 sun) {
 	vec3 light = vec3(0.0);
 	float left = 1.0;
 	for (int i = 0; i < STEPS && left > 0.03; i++) {
+		if (i >= steps) {
+			break;
+		}
 		vec3 p = eye + dir * t;
 		float d = density(p);
 		if (d > 0.01) {

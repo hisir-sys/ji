@@ -4,6 +4,10 @@ render_mode cull_back;
 // UV = (metres across from the centre line, metres along), UV2 = (half width, lanes), COLOR.r = one way, COLOR.g = arterial.
 uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray ground_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+// Baked ambient occlusion of the tile (65 x 65, 8 m spacing): streets close to tall walls get less sky.
+uniform sampler2D ground_ao : hint_default_white, filter_linear, repeat_disable;
+uniform float ao_strength = 0.85;
+uniform vec2 tile_origin;
 
 global uniform float wetness;
 
@@ -150,4 +154,5 @@ void fragment() {
 	NORMAL_MAP = mix(bumps, flat_water, max(puddle, damp * 0.5));
 	ROUGHNESS = rough;
 	SPECULAR = mix(0.35, 0.55, max(puddle, wetness));
+	AO = mix(1.0, texture(ground_ao, (wpos.xz - tile_origin + 4.0) / 520.0).r, ao_strength);
 }

@@ -6,12 +6,16 @@ extends Node3D
 signal tile_loaded(tile: Vector2i, lod: int)
 
 const QUALITY := {
-	"low": {"near": 120.0, "mid": 550.0, "far": 2200.0},
-	"medium": {"near": 260.0, "mid": 900.0, "far": 4200.0},
-	"high": {"near": 420.0, "mid": 1500.0, "far": 8000.0},
+	"low": {"near": 100.0, "mid": 460.0, "far": 1700.0, "lamps": 8, "car_range": 0.6, "clutter_range": 0.65},
+	"medium": {"near": 260.0, "mid": 900.0, "far": 4200.0, "lamps": 16, "car_range": 1.0, "clutter_range": 1.0},
+	"high": {"near": 420.0, "mid": 1500.0, "far": 8000.0, "lamps": 24, "car_range": 1.0, "clutter_range": 1.0},
+	"ultra": {"near": 560.0, "mid": 1900.0, "far": 13000.0, "lamps": 32, "car_range": 1.0, "clutter_range": 1.0},
 }
+const MAX_LAMP_LIGHTS := 32
+## Tile LOD switches need this much extra distance before they happen, so boundary tiles do not thrash.
+const LOD_HYSTERESIS := 0.12
 
-@export_enum("low", "medium", "high") var quality := "medium"
+@export_enum("low", "medium", "high", "ultra") var quality := "medium"
 ## Shows the streets around `preview_latitude/longitude` while you edit the scene.
 @export var editor_preview := true
 @export var preview_latitude := 37.7762
@@ -50,7 +54,7 @@ func _ready() -> void:
 		if editor_preview:
 			_build_preview()
 		return
-	for i in 24:
+	for i in MAX_LAMP_LIGHTS:
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.72, 0.4)
 		light.light_energy = 7.0
@@ -97,8 +101,17 @@ func _make_water() -> void:
 
 
 func set_quality(value: String) -> void:
+	if not QUALITY.has(value):
+		value = "medium"
 	quality = value
 	_timer = 0.0
+	if materials:
+		materials.set_quality(value)
+
+
+## Low graphics rebuild near tiles with fewer fittings, half the trees and half the parked cars.
+func _detail_level() -> int:
+	return 0 if quality == "low" else 1
 
 
 func set_night(value: bool) -> void:
@@ -137,10 +150,29 @@ func _process(delta: float) -> void:
 	_collect()
 
 
+## Level of detail wanted at distance `d`. With hysteresis, a tile only drops a level once clearly past
+## the boundary and only gains one once clearly inside it, so standing on a boundary does not rebuild tiles.
+static func _lod_for(d: float, q: Dictionary, have: int) -> int:
+	var lod := 3
+	if d <= q.near:
+		lod = 0
+	elif d <= q.mid:
+		lod = 1
+	elif d <= q.far:
+		lod = 2
+	if have < 0 or have > 3 or absi(have - lod) != 1:
+		return lod
+	var edges := [q.near, q.mid, q.far]
+	if lod > have:
+		return lod if d > float(edges[have]) * (1.0 + LOD_HYSTERESIS) else have
+	return lod if d <= float(edges[lod]) * (1.0 - LOD_HYSTERESIS) else have
+
+
 ## Decides which level of detail every tile should have from where the focus is now.
 func _plan() -> void:
 	var here := focus.global_position
 	var q: Dictionary = QUALITY[quality]
+	var detail := _detail_level()
 	var height := maxf(here.y - data.coarse_height(here.x, here.z), 0.0)
 	_wanted.clear()
 	_queue.clear()
@@ -151,36 +183,34 @@ func _plan() -> void:
 		var dx := maxf(maxf(o.x - here.x, here.x - o.x - data.tile), 0.0)
 		var dz := maxf(maxf(o.y - here.z, here.z - o.y - data.tile), 0.0)
 		var d := Vector3(dx, dz, maxf(height - 60.0, 0.0)).length()
-		var lod := 3
-		if d <= q.near:
-			lod = 0
-		elif d <= q.mid:
-			lod = 1
-		elif d <= q.far:
-			lod = 2
-		_wanted[t] = lod
 		var have: int = _loaded[t].lod if _loaded.has(t) else -1
-		if have != lod and not (_pending.has(t) and _pending[t].lod == lod):
-			# nearest first; a tile with nothing at all on screen jumps the queue
-			var rank := d + lod * 150.0 - (600.0 if have < 0 else 0.0)
-			_queue.append([rank, t, lod])
+		var lod := _lod_for(d, q, have)
+		_wanted[t] = lod
+		if have == lod and (have > 1 or int(_loaded[t].get("detail", 1)) == detail):
+			continue
+		if _pending.has(t) and _pending[t].lod == lod and int(_pending[t].get("detail", 1)) == detail:
+			continue
+		# nearest first; a tile with nothing at all on screen jumps the queue
+		var rank := d + lod * 150.0 - (600.0 if have < 0 else 0.0)
+		_queue.append([rank, t, lod])
 	_queue.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 
 
 func _dispatch() -> void:
+	var detail := _detail_level()
 	while _pending.size() < _workers and not _queue.is_empty():
 		var job: Array = _queue.pop_front()
 		var t: Vector2i = job[1]
 		var lod: int = job[2]
 		if _pending.has(t):
 			continue
-		var entry := {"lod": lod}
+		var entry := {"lod": lod, "detail": detail}
 		_pending[t] = entry
-		entry.task = WorkerThreadPool.add_task(_work.bind(t, lod))
+		entry.task = WorkerThreadPool.add_task(_work.bind(t, lod, detail))
 
 
-func _work(t: Vector2i, lod: int) -> void:
-	var result := TileBuilder.build(data, t, lod)
+func _work(t: Vector2i, lod: int, detail: int) -> void:
+	var result := TileBuilder.build(data, t, lod, detail)
 	_mutex.lock()
 	_finished.append(result)
 	_mutex.unlock()
@@ -197,7 +227,10 @@ func _collect() -> void:
 		var t: Vector2i = result.t
 		WorkerThreadPool.wait_for_task_completion(_pending[t].task)
 		_pending.erase(t)
-		if _wanted.get(t, -1) == result.lod:
+		var current: bool = _wanted.get(t, -1) == result.lod
+		if current and result.lod <= 1 and int(result.get("detail", 1)) != _detail_level():
+			current = false
+		if current:
 			_attach(result)
 		if Time.get_ticks_msec() - spent > collect_budget_ms:
 			return
@@ -206,8 +239,17 @@ func _collect() -> void:
 func _attach(result: Dictionary) -> void:
 	var t: Vector2i = result.t
 	var lod: int = result.lod
+	var detail: int = int(result.get("detail", 1))
 	var node := Node3D.new()
 	node.name = "Tile_%d_%d" % [t.x, t.y]
+	var q: Dictionary = QUALITY[quality]
+	var car_range: float = q.get("car_range", 1.0)
+	var clutter_range: float = q.get("clutter_range", 1.0)
+
+	# the baked ambient occlusion map is shared by the terrain and road materials of this tile
+	var ao_tex: Texture2D = null
+	if lod < 2 and result.has("ao"):
+		ao_tex = ImageTexture.create_from_image(result.ao)
 
 	var ground := ArrayMesh.new()
 	ground.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result.terrain)
@@ -215,17 +257,35 @@ func _attach(result: Dictionary) -> void:
 		var m: ShaderMaterial = materials.terrain.duplicate()
 		m.set_shader_parameter("surf_map", ImageTexture.create_from_image(result.surf))
 		m.set_shader_parameter("tile_origin", data.tile_origin(t))
+		if ao_tex:
+			m.set_shader_parameter("ground_ao", ao_tex)
 		ground.surface_set_material(0, m)
 	else:
 		ground.surface_set_material(0, materials.far_ground)
 	_instance(node, ground, false)
 
 	if lod < 3:
+		# walls and ironwork already share one compressed surface (see TileBuilder.build)
 		_instance(node, result.walls.to_mesh(materials.facade), lod < 2)
-		if lod == 0:
+		if lod == 0 and result.trims != null and not result.trims.idx.is_empty():
 			_instance(node, result.trims.to_mesh(materials.facade), true)
 		_instance(node, result.roofs.to_mesh(materials.roof), lod == 0)
-		_instance(node, result.roads.to_mesh(materials.road), false)
+		var road_mesh: ArrayMesh = result.roads.to_mesh(materials.road)
+		if road_mesh and lod < 2 and ao_tex:
+			var rm: ShaderMaterial = materials.road.duplicate()
+			rm.set_shader_parameter("ground_ao", ao_tex)
+			rm.set_shader_parameter("tile_origin", data.tile_origin(t))
+			road_mesh.surface_set_material(0, rm)
+		_instance(node, road_mesh, false)
+
+	# Occlusion culling: the tall, sizeable buildings of the tile as closed footprint prisms in one occluder.
+	if lod < 2 and result.has("occluders") and not result.occluders.is_empty():
+		var shape := ArrayOccluder3D.new()
+		shape.set_arrays(result.occluders[0], result.occluders[1])
+		var culler := OccluderInstance3D.new()
+		culler.occluder = shape
+		node.add_child(culler)
+
 	var lamp_points := PackedVector3Array()
 	if lod < 2:
 		for cell in result.trees:
@@ -242,16 +302,16 @@ func _attach(result: Dictionary) -> void:
 		for cell in result.cars:
 			for shape in 3:
 				var buffer: PackedFloat32Array = result.cars[cell][shape]
-				_multi(node, props.cars[shape], buffer, true, true, 55.0)
-				_multi(node, props.cars_far[shape], buffer, true, false, 420.0, 55.0)
+				_multi(node, props.cars[shape], buffer, true, true, 55.0 * car_range)
+				_multi(node, props.cars_far[shape], buffer, true, false, 420.0 * car_range, 55.0 * car_range)
 		_instance(node, result.wires.to_mesh(props.utility_material), true)
 		for cell in result.clutter:
 			var sets: Array = result.clutter[cell]
-			_multi(node, props.hydrant, sets[StreetKit.HYDRANT], true, true, 190.0)
-			_multi(node, props.bin, sets[StreetKit.BIN], true, true, 170.0)
-			_multi(node, props.meter, sets[StreetKit.METER], true, false, 140.0)
-			_multi(node, props.weed, sets[StreetKit.WEED], true, false, 125.0)
-			_multi(node, props.lantern, sets[StreetKit.LANTERN], true, false, 320.0)
+			_multi(node, props.hydrant, sets[StreetKit.HYDRANT], true, true, 190.0 * clutter_range)
+			_multi(node, props.bin, sets[StreetKit.BIN], true, true, 170.0 * clutter_range)
+			_multi(node, props.meter, sets[StreetKit.METER], true, false, 140.0 * clutter_range)
+			_multi(node, props.weed, sets[StreetKit.WEED], true, false, 125.0 * clutter_range)
+			_multi(node, props.lantern, sets[StreetKit.LANTERN], true, false, 320.0 * clutter_range)
 		_multi(node, props.lamp, result.lamps, false, false, 700.0)
 		_multi(node, props.signal_pole, result.signals, false, false, 600.0)
 		var f: PackedFloat32Array = result.lamps
@@ -262,7 +322,7 @@ func _attach(result: Dictionary) -> void:
 	add_child(node)
 	if _loaded.has(t):
 		_loaded[t].node.queue_free()
-	_loaded[t] = {"node": node, "lod": lod, "streets": result.get("streets", []), "lamps": lamp_points}
+	_loaded[t] = {"node": node, "lod": lod, "detail": detail, "streets": result.get("streets", []), "lamps": lamp_points}
 	tile_loaded.emit(t, lod)
 
 
@@ -366,18 +426,36 @@ func streets_around(position_: Vector3, radius: float) -> Array:
 	return out
 
 
+## Frustum test with a margin: a lamp that sits just outside the screen can still light what is on it.
+static func _in_view(cam: Camera3D, p: Vector3, pad: float) -> bool:
+	if cam == null:
+		return true
+	if cam.is_position_in_frustum(p):
+		return true
+	var b := cam.global_transform.basis
+	for offset in [b.x * pad, -b.x * pad, b.y * pad, Vector3(0, pad, 0)]:
+		if cam.is_position_in_frustum(p + offset):
+			return true
+	return false
+
+
+## Hands the nearest street lamps that are inside the view frustum to the pooled OmniLights.
+## Lamps behind the camera or far to the side do not consume a dynamic light at all.
 func _place_lamp_lights() -> void:
 	var here := focus.global_position
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var limit: int = int(QUALITY[quality].get("lamps", 16))
 	var near: Array = []
 	for t in _loaded:
 		for p in _loaded[t].lamps:
 			var d: float = here.distance_squared_to(p)
-			if d < 90.0 * 90.0:
+			if d < 90.0 * 90.0 and _in_view(cam, p, 12.0):
 				near.append([d, p])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for i in _lamp_lights.size():
-		_lamp_lights[i].visible = i < near.size()
-		if i < near.size():
+		var show := i < near.size() and i < limit
+		_lamp_lights[i].visible = show
+		if show:
 			_lamp_lights[i].global_position = near[i][1]
 
 
