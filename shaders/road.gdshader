@@ -60,6 +60,8 @@ void fragment() {
 	float wear = texture(ground_color, vec3(wpos.xz / 31.0, 4.0)).g;
 	col *= 0.8 + 0.8 * wear;
 	float rough = 0.88;
+	float spec_var = 1.0;
+	float micro_r = 0.0;
 	vec2 px = max(fwidth(UV), vec2(0.002));
 	float x = UV.x;
 	if (kind == 0) {
@@ -72,9 +74,22 @@ void fragment() {
 			vec2 warp = vec2(noise2(wpos.xz * 2.3), noise2(wpos.xz * 2.3 + 9.0)) * 0.35;
 			float crack = 1.0 - smoothstep(0.008, 0.03, cell_edge(wpos.xz / 1.7 + warp));
 			col *= 1.0 - 0.45 * crack * near * smoothstep(0.45, 0.75, noise2(wpos.xz / 6.0));
+			// close-up asphalt: aggregate grain and chips, plus the odd dark tar seam wandering across the lanes
+			float agg = noise2(wpos.xz * 21.0 + 4.7);
+			float chip = hash2(floor(wpos.xz * 58.0));
+			col *= 1.0 + ((agg - 0.5) * 0.26 + (chip - 0.5) * 0.18) * near;
+			micro_r = ((agg - 0.5) * 0.22 - (chip - 0.5) * 0.14) * near;
+			spec_var = 1.0 + (chip - 0.5) * 0.3 * near;
+			vec2 tq = wpos.xz + vec2(noise2(wpos.xz * 1.7), noise2(wpos.xz * 1.7 + 5.3)) * 0.45;
+			vec2 tid = floor(tq / vec2(4.3, 3.7));
+			vec2 tf = fract(tq / vec2(4.3, 3.7));
+			float seam = max(step(0.72, hash2(tid + 3.1)) * (1.0 - smoothstep(0.0, 0.016, abs(tf.x - 0.5))),
+					step(0.78, hash2(tid + 7.7)) * (1.0 - smoothstep(0.0, 0.016, abs(tf.y - 0.5))));
+			col *= 1.0 - 0.36 * seam * near;
+			rough = mix(rough, 0.4, seam * near * 0.7);
 		}
 		// damp, polished stretches that catch the sky
-		rough = mix(0.82, 0.42, smoothstep(0.55, 0.85, noise2(wpos.xz / 11.0)));
+		rough = clamp(mix(0.82, 0.42, smoothstep(0.55, 0.85, noise2(wpos.xz / 11.0))) + micro_r, 0.24, 0.95);
 		float hw = UV2.x;
 		float lanes = UV2.y;
 		float s = UV.y;
@@ -153,6 +168,6 @@ void fragment() {
 	ALBEDO = col;
 	NORMAL_MAP = mix(bumps, flat_water, max(puddle, damp * 0.5));
 	ROUGHNESS = rough;
-	SPECULAR = mix(0.35, 0.55, max(puddle, wetness));
+	SPECULAR = clamp(mix(0.35, 0.55, max(puddle, wetness)) * spec_var, 0.0, 1.0);
 	AO = mix(1.0, texture(ground_ao, (wpos.xz - tile_origin + 4.0) / 520.0).r, ao_strength);
 }

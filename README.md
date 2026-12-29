@@ -12,7 +12,7 @@ San Francisco at true scale (1 unit = 1 metre), built from real street, building
 |---|---|
 | WASD / arrows, mouse | Move, look |
 | Shift / Space | Run / jump (swim up in water) |
-| E | Get in or out of a car or bike |
+| E | Get in or out of a car or bike; enter or leave shops on foot |
 | B | Bring the next car or bike to you |
 | Q / K | Car doors / rear-view mirror |
 | In a vehicle: W/S, A/D, Space, X | Throttle and brake, steer, handbrake drift, flip upright |
@@ -39,6 +39,9 @@ cycle tiers at any time. To force a tier, launch with `-- --quality=low` (or `me
 | ultra | Everything in high plus SDFGI cascaded global illumination (day and sunset; skipped on weak adapters that cannot run it), 64-step SSR, longer volumetric fog and 800 m shadows with the 8192 shadow atlas, 16x anisotropy, full-resolution water mirror, 32 lamp lights, longest city LOD distances and far plane, 28-step parallax |
 
 How it stays fast on weak PCs and detailed on strong ones:
+- **Enterable shops and interiors**: `scripts/interiors.gd` (`SFInteriors`) builds procedural storefront entrances along the sidewalks around the player — pilasters, glowing display windows, striped awnings, projecting name signs and warm window light. Walk up to one, press E, and you step into a real enclosed shop interior (floor, paneled walls, ceiling light panels, shelves of goods, counter, register, exit door and shop sign) themed and coloured per store; press E at the door to come back out to the street where you left. Entrances are placed deterministically and rebuilt as you travel; the system costs nothing inside the city until you are near a storefront.
+- **GTA V-style HUD and minimap**: the corner radar is a rounded, shadowed, framed heading-up minimap (`scripts/radar.gd`, `shaders/radar.gdshader`) in a GTA V palette with a violet GPS route, rim north badge, player arrow, destination blip and distance pill; under it sit green health, blue armor and yellow special bars. The bottom-right credit strip is gone (credits remain in this file).
+- **Upgraded materials**: clearcoat two-scale flake car paint with fresnel sheen and orange-peel micro normals, refractive bay water with depth-aware screen refraction, sun glitter and shore foam, richer billowing steam with self-shadowing and night tint, shopfronts with varied sign palettes, awnings, neon underglow and lit interior shelves/hanging lights, view-dependent leaf translucency, and micro-detail PBR breakup on terrain and asphalt. Wet-surface response from the rain toggle applies on top.
 - **Night sky and controlled bloom**: night uses a dedicated procedural sky shader (`shaders/sky_night.gdshader`) with layered stars, a faint Milky Way, a shaded moon that matches the cool moon light direction and warm horizon light pollution. HDR glow is kept high-threshold and low-bloom so bright lanterns, lamps and the sun disc glow softly instead of whiting out the frame; the sun disc in the daytime sky shader carries its own soft aureole.
 - **Cinematic post pass**: `shaders/post_fx.glsl` (medium and up, skipped on low) adds two layers of slanted rain streaks when rain is on, a soft sun lens flare with an anamorphic streak and three faint ghosts, and on high/ultra light unsharp-mask sharpening, split-tone colour grading (cool shadows, warm highlights), a gentle lens vignette and corner chromatic fringing.
 - **Weather response**: the `wetness` global shader parameter not only fills puddles and darkens roads, but also darkens and glosses building facades (with run-off streaks, less on glass), roofs, terrain and foliage; rain also thickens and cools the air and slightly desaturates the grade.

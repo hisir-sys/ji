@@ -18,6 +18,9 @@ var first_person := false
 var camera_distance := 3.8
 ## True while the ground around the player is still being built.
 var held := false
+## True while walking inside a shop interior (below the street): switches off swimming and the
+## under-the-street safety snap, which would otherwise pull the player back to the surface.
+var indoors := false
 ## The car or bike being driven, or null on foot.
 var vehicle: SFVehicle
 
@@ -178,7 +181,7 @@ func _physics_process(delta: float) -> void:
 
 	var ground := city.ground_height(global_position.x, global_position.z)
 	_water_leap = maxf(_water_leap - delta, 0.0)
-	swimming = not flying and _water_leap <= 0.0 and ground < -0.6 and global_position.y < -0.9
+	swimming = not indoors and not flying and _water_leap <= 0.0 and ground < -0.6 and global_position.y < -0.9
 
 	if flying:
 		var view := camera.global_transform.basis
@@ -215,7 +218,7 @@ func _physics_process(delta: float) -> void:
 	global_position.x = clampf(global_position.x, city.data.x0 + 8.0, max_x - 8.0)
 	global_position.z = clampf(global_position.z, city.data.z0 + 8.0, max_z - 8.0)
 	global_position.y = minf(global_position.y, 1500.0)
-	if not flying and not swimming and global_position.y < ground - 3.0 and ground > -0.5:
+	if not indoors and not flying and not swimming and global_position.y < ground - 3.0 and ground > -0.5:
 		# never lose the player under the street
 		global_position.y = ground + 0.5
 		velocity = Vector3.ZERO

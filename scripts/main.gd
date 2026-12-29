@@ -17,6 +17,7 @@ var hud := SFHud.new()
 var life := SFLife.new()
 var reflections := SFReflections.new()
 var garage := SFGarage.new()
+var interiors := SFInteriors.new()
 var ambience := SynthAmbience.new()
 var _place := 0
 var _arrival := {}          # where we are going while the ground there is built
@@ -44,6 +45,9 @@ func _ready() -> void:
 	landmarks.build(city.data)
 	add_child(garage)
 	garage.setup(city, player, hud)
+	# after the garage, so it sees the interact key first and can enter shops instead of cars
+	add_child(interiors)
+	interiors.setup(city, player, hud)
 	add_child(reflections)
 	reflections.setup(city, sky, player)
 	add_child(ambience)
@@ -109,6 +113,7 @@ func _go(at: Vector3, towards: Vector2, snap: bool, bridge: bool) -> void:
 	var yaw := atan2(-towards.x, -towards.y)
 	player.held = true
 	garage.clear()
+	interiors.reset()
 	life.clear()
 	player.teleport(at, yaw, -0.02)
 	_arrival = {"at": at, "yaw": yaw, "snap": snap, "bridge": bridge}

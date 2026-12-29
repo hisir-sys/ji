@@ -31,6 +31,19 @@ float box(float x, float lo, float hi, float w) {
 	return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
 }
 
+// chunky 3 x 5 pixel lettering: x runs 0..1 across the text, y 0..1 up; each character is a hashed glyph
+float glyph_text(float x, float y, float col, float seed) {
+	float inside = step(0.0, x) * step(x, 0.999) * step(0.0, y) * step(y, 0.999);
+	float tx = x / 0.088;
+	float ci = floor(tx) + inside;
+	float cx = fract(tx);
+	float cxf = cx / 0.78 * 3.0;
+	float fy5 = y * 5.0;
+	float bit = step(0.44, hash(vec3(ci * 5.0 + floor(cxf), floor(fy5) + 1.0, col + seed * 7.0)));
+	float in_cell = step(cx, 0.78) * step(0.16, fract(cxf)) * step(fract(cxf), 0.96) * step(0.14, fract(fy5)) * step(fract(fy5), 0.9);
+	return bit * in_cell * inside;
+}
+
 void fragment() {
 	int style = int(info.x + 0.5);
 	float layer = info.y;
@@ -151,6 +164,16 @@ void fragment() {
 				wall = mix(wall, casing_col * 1.08, max(ledge, ornate ? hood : 0.0));
 				wall *= 1.0 - 0.35 * shade;
 			}
+			// an air-conditioning box brackets some windows: louvred metal with a shadow beneath
+			if (!shop && !lobby && !door && !garage && style != 5 && style != 9 && hash(vec3(col + 5.0, fl + 13.0, seed)) > 0.74) {
+				vec2 ap = vec2(fx - win.x * 0.18, wy + 0.52);
+				float ac = box(ap.x, -0.34, 0.34, px.x) * box(ap.y, -0.2, 0.2, px.y);
+				float louvres = mix(0.5, step(0.5, fract(ap.y * 24.0)), clamp(px.y * 16.0 - 0.2, 0.0, 1.0));
+				vec3 ac_col = mix(vec3(0.34, 0.35, 0.35), vec3(0.46, 0.43, 0.37), hash(vec3(col, seed, 21.0)));
+				ac_col *= (0.78 + 0.22 * louvres) * (0.8 + 0.25 * smoothstep(-0.2, 0.2, ap.y));
+				wall *= 1.0 - 0.32 * box(ap.x - 0.03, -0.36, 0.37, px.x) * box(ap.y, -0.34, -0.19, px.y);
+				wall = mix(wall, ac_col, ac);
+			}
 
 			// recessed glass: shift the look-up along the view ray to show the reveal
 			float vz = max(v.z, 0.18);
@@ -185,15 +208,33 @@ void fragment() {
 			if (t >= room - 0.01 && abs(hit.x - (r1 - 0.5)) < 0.55 && hit.y < 1.0 + r2) inner *= 0.45;   // furniture
 			if (shop) {
 				float shelf = step(0.5, fract(hit.y * 2.2)) * step(t, room);
-				vec3 goods = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.66) + hash(vec3(floor(hit.x * 4.0), floor(hit.y * 2.2), seed))));
-				inner = mix(inner * 1.3, goods * 0.35, shelf * step(hit.y, 1.9));
+				float gcell = floor(hit.x * 4.0);
+				vec3 goods = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.66) + hash(vec3(gcell, floor(hit.y * 2.2), seed))));
+				// packets in a row with thin gaps between them read as stocked shelves, not a flat stripe
+				float goods_gap = 0.5 + 0.5 * step(0.2, fract(hit.x * 8.0 + hash(vec3(gcell, seed, 15.0))));
+				inner = mix(inner * 1.3, goods * 0.46 * goods_gap, shelf * step(hit.y, 1.9));
+				// a shop counter stands just in front of the back wall, silhouetted against the lit shelves
+				float tc = 1.5;
+				float cy = yy + ray.y * tc;
+				float cx = q.x + ray.x * tc;
+				float counter = step(tc, t) * (1.0 - smoothstep(0.94, 1.0, abs(cx))) * (1.0 - smoothstep(1.0, 1.06, cy)) * step(0.0, cy);
+				vec3 counter_col = mix(vec3(0.11, 0.075, 0.055), vec3(0.07, 0.12, 0.13), r2);
+				counter_col *= 0.72 + 0.45 * step(0.93, cy);              // lighter counter top
+				inner = mix(inner, counter_col, counter);
+				// ceiling lamps: small bright discs in a row, picked out by the night glow
+				float ceil_hit = step(ty, tx) * step(ty, room) * step(0.0, ray.y);
+				vec2 lp = fract(vec2(hit.x, hit.z) / 0.8) - 0.5;
+				float bulb = ceil_hit * (1.0 - smoothstep(0.07, 0.17, length(lp))) * clamp(t / 1.5, 0.0, 1.0);
+				inner += vec3(1.0, 0.85, 0.62) * bulb * 1.6;
 			}
 
 			vec3 pane_col = inner * 0.22 + vec3(0.05, 0.075, 0.1);
 			if (style == 5) pane_col = paint * 0.55 * (0.85 + 0.3 * r1);
 			if (style == 9) pane_col = vec3(0.05, 0.07, 0.09);
 			float blind = (r1 > 0.45 && !shop && !lobby && style != 5 && style != 9) ? step(win.y - r2 * win.y * 0.7, q.y) : 0.0;
-			pane_col = mix(pane_col, mix(vec3(0.5, 0.46, 0.38), vec3(0.62, 0.62, 0.6), r2), blind);
+			// half-lowered blinds on some upper windows, with faint slat lines that fade out with distance
+			float slats = mix(0.5, step(0.5, fract(q.y * 20.0)), clamp(px.y * 14.0 - 0.2, 0.0, 1.0));
+			pane_col = mix(pane_col, mix(vec3(0.5, 0.46, 0.38), vec3(0.62, 0.62, 0.6), r2) * (0.86 + 0.14 * slats), blind);
 
 			float lit = step(hash(vec3(col, fl + 31.0, seed)), shop || lobby ? 0.75 : (style >= 4 && style <= 5 ? 0.45 : 0.33));
 			vec3 glow = mix(vec3(1.0, 0.68, 0.34), vec3(0.75, 0.86, 1.0), step(0.82, hash(vec3(col + 3.0, fl, seed))));
@@ -224,12 +265,78 @@ void fragment() {
 
 			if (shop) {
 				float sign_band = box(fx, -cw * 0.5 + 0.18, cw * 0.5 - 0.18, px.x) * box(fy, fh - 0.82, fh - 0.2, px.y);
-				vec3 sc = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.66) + hash(vec3(col * 3.0, seed, 5.0))));
-				float letters = step(0.45, hash(vec3(floor((fx + cw) * 7.0), col, seed))) * box(fy, fh - 0.66, fh - 0.36, px.y)
-						* box(fx, -cw * 0.3, cw * 0.3, px.x) * detail;
-				wall = mix(wall, sc * 0.28, sign_band);
-				wall = mix(wall, vec3(0.85), letters);
-				emit += (letters * vec3(1.0, 0.85, 0.6) * 2.0 + sign_band * sc * 0.25) * night_amount;
+				float s_id = hash(vec3(col * 3.0, seed, 5.0));
+				float s_id2 = hash(vec3(col + 17.0, seed * 1.7, 5.0));
+				// bold high-street palette: red, teal, mustard, navy, green, orange, cream, magenta
+				float pick = floor(s_id * 8.0);
+				vec3 sc = vec3(0.62, 0.07, 0.05);
+				sc = mix(sc, vec3(0.03, 0.36, 0.38), step(0.5, pick));
+				sc = mix(sc, vec3(0.68, 0.48, 0.07), step(1.5, pick));
+				sc = mix(sc, vec3(0.05, 0.10, 0.30), step(2.5, pick));
+				sc = mix(sc, vec3(0.07, 0.30, 0.12), step(3.5, pick));
+				sc = mix(sc, vec3(0.72, 0.28, 0.04), step(4.5, pick));
+				sc = mix(sc, vec3(0.72, 0.65, 0.50), step(5.5, pick));
+				sc = mix(sc, vec3(0.48, 0.07, 0.32), step(6.5, pick));
+				float pick2 = floor(hash(vec3(col * 5.0 + 3.0, seed, 9.0)) * 7.0);
+				vec3 sc2 = vec3(0.12, 0.50, 0.55);
+				sc2 = mix(sc2, vec3(0.75, 0.50, 0.08), step(0.5, pick2));
+				sc2 = mix(sc2, vec3(0.68, 0.10, 0.08), step(1.5, pick2));
+				sc2 = mix(sc2, vec3(0.08, 0.14, 0.36), step(2.5, pick2));
+				sc2 = mix(sc2, vec3(0.10, 0.36, 0.16), step(3.5, pick2));
+				sc2 = mix(sc2, vec3(0.82, 0.36, 0.06), step(4.5, pick2));
+				sc2 = mix(sc2, vec3(0.78, 0.72, 0.58), step(5.5, pick2));
+				// lettering contrasts with the board: cream on dark paint, near-black on pale paint
+				vec3 lc = mix(vec3(0.93, 0.89, 0.78), vec3(0.055, 0.05, 0.045), step(0.42, (sc.r + sc.g + sc.b) * 0.3333));
+				vec3 lc2 = mix(vec3(0.93, 0.89, 0.78), vec3(0.055, 0.05, 0.045), step(0.42, (sc2.r + sc2.g + sc2.b) * 0.3333));
+				float sign_layout = floor(s_id2 * 3.0);            // 0 lettered band, 1 emblem, 2 split panels
+				float bw = max(cw - 0.36, 0.01);
+				float su = (fx + cw * 0.5 - 0.18) / bw;        // 0..1 across the board
+				float sv = (fy - (fh - 0.82)) / 0.62;          // 0..1 up the board
+				float border = sign_band * (1.0 - box(fx, -cw * 0.5 + 0.26, cw * 0.5 - 0.26, px.x) * box(fy, fh - 0.76, fh - 0.26, px.y));
+				vec3 board = sign_layout > 1.5 ? mix(sc, sc2, step(0.5, su)) : (sign_layout > 0.5 ? sc * 0.18 + vec3(0.015) : sc * 0.85);
+				vec3 trim_col = sign_layout > 1.5 ? mix(lc, lc2, step(0.5, su)) : (sign_layout > 0.5 ? mix(sc, vec3(1.0), 0.3) : lc);
+				vec3 text_col = sign_layout > 1.5 ? mix(lc, lc2, step(0.5, su)) : (sign_layout > 0.5 ? mix(sc, vec3(1.0, 0.97, 0.9), 0.45) : lc);
+				// text strip: middle of the band, beside the emblem, or across both split panels
+				float lx0 = sign_layout > 1.5 ? 0.07 : (sign_layout > 0.5 ? 0.36 : 0.05);
+				float lx1 = sign_layout > 1.5 ? 0.93 : 0.95;
+				float ly0 = sign_layout > 0.5 && sign_layout < 1.5 ? 0.30 : 0.24;
+				float ly1 = sign_layout > 0.5 && sign_layout < 1.5 ? 0.70 : 0.76;
+				float letters = glyph_text((su - lx0) / (lx1 - lx0), (sv - ly0) / (ly1 - ly0), col, seed) * detail;
+				// emblem: a bright ring and diamond on the dark board
+				vec2 ep = vec2((fx + cw * 0.5 - 0.56) / 0.22, (fy - (fh - 0.51)) / 0.22);
+				float er = length(ep);
+				float emblem = (1.0 - smoothstep(0.07, 0.02, abs(er - 0.82))) + (1.0 - smoothstep(0.05, 0.01, abs(abs(ep.x) + abs(ep.y) - 0.42)));
+				emblem *= clamp(1.0 - (er - 1.05) * 4.0, 0.0, 1.0) * detail * step(1.5, sign_layout) * step(sign_layout, 2.5);
+				// split divider and pinstripes on the twin-panel signs
+				float divider = box(su, 0.485, 0.515, px.x / bw) * box(fy, fh - 0.82, fh - 0.2, px.y) * step(1.5, sign_layout);
+				float pins = (box(sv, 0.06, 0.09, px.y / 0.62) + box(sv, 0.91, 0.94, px.y / 0.62)) * step(1.5, sign_layout)
+						* box(fx, -cw * 0.5 + 0.18, cw * 0.5 - 0.18, px.x);
+				wall = mix(wall, board, sign_band);
+				wall = mix(wall, trim_col, max(border, max(divider, pins * 0.8)));
+				wall = mix(wall, text_col, max(letters, emblem));
+				// neon: letters and frame light up and colour spills onto the wall below at night
+				vec3 neon = mix(sc, vec3(1.0), 0.35);
+				float under = box(fx, -cw * 0.5 + 0.24, cw * 0.5 - 0.24, px.x) * smoothstep(fh - 1.04, fh - 0.84, fy) * (1.0 - smoothstep(fh - 0.84, fh - 0.82, fy));
+				wall += neon * under * 0.07 * night_amount;
+				emit += (text_col * max(letters, emblem) * 2.4 + trim_col * border * 1.1 + neon * (under * 0.35 + sign_band * 0.2)) * night_amount;
+
+				// striped cloth awnings shade a good share of the shopfronts, with a soft shadow thrown on the glass below
+				float aw_roll = hash(vec3(col + 23.0, seed, 3.0));
+				if (aw_roll > 0.4) {
+					float ax0 = -cw * 0.5 + 0.12;
+					float ax1 = cw * 0.5 - 0.12;
+					float awn = box(fx, ax0, ax1, px.x) * box(fy, fh - 1.12, fh - 0.84, px.y);
+					float stripe = mix(step(0.5, fract((fx - ax0) / 0.32)), 0.5, clamp(px.x * 3.5 - 0.2, 0.0, 1.0));
+					vec3 aw_col = mix(mix(sc, vec3(0.9, 0.87, 0.78), 0.3), mix(sc2, vec3(0.9, 0.87, 0.78), 0.62), stripe);
+					aw_col *= mix(0.66, 1.0, smoothstep(fh - 1.12, fh - 0.84, fy));      // the hanging hem sits in shade
+					aw_col *= 1.0 - 0.28 * box(fy, fh - 1.12, fh - 1.06, px.y);
+					float under_shade = box(fx, ax0 - 0.05, ax1 + 0.05, px.x) * smoothstep(fh - 1.5, fh - 1.12, fy) * (1.0 - smoothstep(fh - 1.13, fh - 1.1, fy));
+					wall *= 1.0 - 0.36 * under_shade;
+					emit *= 1.0 - 0.5 * under_shade;
+					emit *= 1.0 - awn;             // the cloth hides the glass behind it
+					glass *= 1.0 - awn;
+					wall = mix(wall, aw_col, awn);
+				}
 			}
 		}
 		if (style == 5) {

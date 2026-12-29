@@ -1,6 +1,6 @@
 class_name SFHud
 extends CanvasLayer
-## Street and district names, corner map, city map, loading screen and help.
+## Street and district names, GTA V-style corner radar with status bars, city map, loading screen and help.
 
 signal travel_requested(x: float, z: float)
 
@@ -13,12 +13,20 @@ T / Shift+T   next / previous sight
 N   day / sunset / night
 G   graphics: low / medium / high / ultra
 P   rain on / off
-E   get in / out     B   bring the next car or bike
+E   get in / out of car   enter / leave shops
+B   bring the next car or bike
     W/S throttle and brake   A/D steer
     Space handbrake (drift)   X flip upright
     Q car doors     K rear-view mirror
 R   back to Alamo Square     H   hide help
 Click the window to look with the mouse, Esc frees it"""
+
+const MARGIN := 24.0
+const PLACE_SIZE := 30
+const SUB_SIZE := 18
+const STATUS_SIZE := 13
+const HELP_SIZE := 14
+const TOAST_SIZE := 24
 
 var city: SFCity
 var sky: SFSky
@@ -34,6 +42,8 @@ var _loading_text := Label.new()
 var _mini := SFRadar.new()
 var gps := SFGps.new()
 var _big := SFMapView.new()
+var _plate := Panel.new()
+var _status_plate := Panel.new()
 var _toast_time := 0.0
 var _slow := 0.0
 var _capture_before_map := false
@@ -48,6 +58,18 @@ static func _label(label: Label, size: int) -> Label:
 	return label
 
 
+static func _plate_style(colour: Color, radius: int, skew: float = 0.0) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = colour
+	box.corner_radius_top_left = radius
+	box.corner_radius_top_right = radius
+	box.corner_radius_bottom_left = radius
+	box.corner_radius_bottom_right = radius
+	box.skew = Vector2(skew, 0.0)
+	box.anti_aliasing = true
+	return box
+
+
 func _place_control(c: Control, anchor: Control.LayoutPreset, at: Vector2, size: Vector2) -> void:
 	add_child(c)
 	c.set_anchors_preset(anchor)
@@ -56,6 +78,13 @@ func _place_control(c: Control, anchor: Control.LayoutPreset, at: Vector2, size:
 	c.offset_top = at.y
 	c.offset_right = at.x + size.x
 	c.offset_bottom = at.y + size.y
+
+
+## Keeps the slanted plate behind the street and district names just wide enough for their text.
+func _fit_plate() -> void:
+	var wide := _place.get_theme_font("font").get_string_size(_place.text, HORIZONTAL_ALIGNMENT_LEFT, -1, PLACE_SIZE).x
+	wide = maxf(wide, _sub.get_theme_font("font").get_string_size(_sub.text, HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_SIZE).x)
+	_plate.size = Vector2(clampf(wide + 46.0, 190.0, 640.0), 76.0)
 
 
 func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
@@ -71,28 +100,41 @@ func setup(city_: SFCity, sky_: SFSky, player_: SFPlayer) -> void:
 	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(film)
 	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_place_control(_label(_place, 30), Control.PRESET_TOP_LEFT, Vector2(24, 16), Vector2(700, 40))
-	_place_control(_label(_sub, 18), Control.PRESET_TOP_LEFT, Vector2(24, 56), Vector2(700, 26))
+
+	# top-left: street and district on a slanted dark plate
+	_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_plate.add_theme_stylebox_override("panel", _plate_style(Color(0.03, 0.035, 0.045, 0.42), 9, 0.10))
+	_place_control(_plate, Control.PRESET_TOP_LEFT, Vector2(MARGIN, 11), Vector2(190, 76))
+	_place_control(_label(_place, PLACE_SIZE), Control.PRESET_TOP_LEFT, Vector2(MARGIN + 16.0, 15), Vector2(700, 42))
+	_place_control(_label(_sub, SUB_SIZE), Control.PRESET_TOP_LEFT, Vector2(MARGIN + 17.0, 57), Vector2(700, 26))
+
+	# corner radar with its status bars, bottom-left
 	_mini.city = city
 	_mini.player = player
 	_mini.gps = gps
-	_place_control(_mini, Control.PRESET_BOTTOM_LEFT, Vector2(20, -166), SFRadar.SIZE)
+	_place_control(_mini, Control.PRESET_BOTTOM_LEFT, Vector2(MARGIN, -MARGIN - SFRadar.TOTAL.y), SFRadar.TOTAL)
+
+	# top-right: vehicle, coordinates, world and performance info on a soft plate
+	_status_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_plate.add_theme_stylebox_override("panel", _plate_style(Color(0.03, 0.035, 0.045, 0.38), 9))
+	_place_control(_status_plate, Control.PRESET_TOP_RIGHT, Vector2(-MARGIN - 310.0, 12), Vector2(310, 78))
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place_control(_label(_status, 14), Control.PRESET_TOP_RIGHT, Vector2(-316, 16), Vector2(300, 80))
+	_place_control(_label(_status, STATUS_SIZE), Control.PRESET_TOP_RIGHT, Vector2(-MARGIN - 14.0, 20), Vector2(282, 64))
 
 	var help_text := Label.new()
 	help_text.text = HELP
-	_help.add_child(_label(help_text, 14))
+	_help.add_child(_label(help_text, HELP_SIZE))
 	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-396, 84), Vector2(380, 308))
-
-	var credit := Label.new()
-	credit.text = "Map data © OpenStreetMap contributors (ODbL)  -  Terrain USGS  -  Concept car: Khronos / Unity Fan (CC BY 4.0)"
-	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place_control(_label(credit, 12), Control.PRESET_BOTTOM_RIGHT, Vector2(-816, -26), Vector2(800, 18))
+	var help_style := _plate_style(Color(0.03, 0.035, 0.045, 0.64), 10)
+	help_style.content_margin_left = 14.0
+	help_style.content_margin_right = 14.0
+	help_style.content_margin_top = 10.0
+	help_style.content_margin_bottom = 10.0
+	_help.add_theme_stylebox_override("panel", help_style)
+	_place_control(_help, Control.PRESET_TOP_RIGHT, Vector2(-MARGIN - 424.0, 98), Vector2(424, 344))
 
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place_control(_label(_toast, 24), Control.PRESET_CENTER_TOP, Vector2(-350, 110), Vector2(700, 34))
+	_place_control(_label(_toast, TOAST_SIZE), Control.PRESET_CENTER_TOP, Vector2(-350, 110), Vector2(700, 34))
 
 	_big.city = city
 	_big.player = player
@@ -158,8 +200,9 @@ func _process(delta: float) -> void:
 	var district := city.district_at(player.global_position)
 	_place.text = street if street != "" else district
 	_sub.text = (district + ", San Francisco") if street != "" else "San Francisco"
+	_fit_plate()
 	var mode := "%s  %d km/h%s" % [player.vehicle.title, roundi(player.vehicle.linear_velocity.length() * 3.6),
 			"  DRIFT" if player.vehicle.drifting else ""] if player.vehicle else "Flying" if player.flying else ("Swimming - Space to climb out" if player.swimming else "On foot")
 	var at := city.data.world_to_latlon(player.global_position)
-	_status.text = "%s\n%.5f N  %.5f W\n%s  -  %s graphics  -  %d fps" % [mode, at.x, -at.y, sky.mode, city.quality,
+	_status.text = "%s\n%.5f N  %.5f W\n%s  -  %s  -  %d fps" % [mode, at.x, -at.y, sky.mode, city.quality,
 			Engine.get_frames_per_second()]

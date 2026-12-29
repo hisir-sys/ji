@@ -43,6 +43,10 @@ void fragment() {
 	vec2 f = smoothstep(vec2(0.2), vec2(0.8), g - base);
 	vec3 col = vec3(0.0);
 	vec3 nm = vec3(0.0);
+	float best = -1.0;
+	float dom_layer = 0.0;
+	float dom_scale = 4.0;
+	vec3 dom_tint = vec3(1.0);
 	for (int i = 0; i < 4; i++) {
 		vec2 o = vec2(float(i % 2), float(i / 2));
 		float w = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);
@@ -52,14 +56,30 @@ void fragment() {
 		vec3 uvw = vec3(wpos.xz / scale, layer);
 		col += textureGrad(ground_color, uvw, dFdx(wpos.xz) / scale, dFdy(wpos.xz) / scale).rgb * tint * w;
 		nm += textureGrad(ground_normal, uvw, dFdx(wpos.xz) / scale, dFdy(wpos.xz) / scale).rgb * w;
+		if (w > best) { best = w; dom_layer = layer; dom_scale = scale; dom_tint = tint; }
 	}
-	// broad tonal variation so large lawns and slopes do not tile visibly
-	col *= 0.72 + 1.1 * texture(ground_color, vec3(wpos.xz / 137.0, 4.0)).g;
+	// micro-detail: the prevailing material sampled again at a much finer scale breaks up the tiling
+	float far_m = smoothstep(18.0, 55.0, length(VERTEX));
+	float ms = dom_scale * 0.23;
+	vec3 muv = vec3(wpos.xz / ms, dom_layer);
+	vec3 micro_c = textureGrad(ground_color, muv, dFdx(wpos.xz) / ms, dFdy(wpos.xz) / ms).rgb * dom_tint;
+	vec3 micro_n = textureGrad(ground_normal, muv, dFdx(wpos.xz) / ms, dFdy(wpos.xz) / ms).rgb;
+	float lum_ratio = clamp(dot(micro_c, vec3(0.2126, 0.7152, 0.0722)) / max(dot(col, vec3(0.2126, 0.7152, 0.0722)) * 0.55 + 0.04, 0.05), 0.62, 1.42);
+	col *= mix(1.0, mix(1.0, lum_ratio, 0.55), 1.0 - far_m);
+	vec2 slope = (nm.xy - 0.5) * 1.4 + (micro_n.xy - 0.5) * (1.0 - far_m);
+	nm = mix(nm, normalize(vec3(slope, 1.0)) * 0.5 + 0.5, 0.55 * (1.0 - far_m));
+
+	// broad tonal variation so large lawns and slopes do not tile visibly, plus a gentle warm/cool drift
+	vec3 macro_s = texture(ground_color, vec3(wpos.xz / 137.0, 4.0)).rgb;
+	col *= 0.72 + 1.1 * macro_s.g;
+	col *= mix(vec3(0.94, 0.97, 1.04), vec3(1.05, 1.01, 0.93), smoothstep(0.38, 0.62, macro_s.r / max(macro_s.r + macro_s.b, 0.04)));
+
+	float rough = clamp(0.95 - 0.1 * (lum_ratio - 1.0) * (1.0 - far_m), 0.84, 0.98);
 	// rain: wet ground darkens and takes on a soft sheen
 	float wet_f = clamp((wetness - 0.12) / 0.88, 0.0, 1.0);
 	ALBEDO = col * mix(1.0, 0.78, wet_f);
 	NORMAL_MAP = nm;
-	ROUGHNESS = mix(0.95, 0.55, wet_f);
+	ROUGHNESS = mix(rough, 0.55, wet_f);
 	SPECULAR = mix(0.15, 0.4, wet_f);
 	AO = mix(1.0, texture(ground_ao, (wpos.xz - tile_origin + 4.0) / 520.0).r, ao_strength);
 }

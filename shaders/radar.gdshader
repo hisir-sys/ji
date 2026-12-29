@@ -1,12 +1,20 @@
 shader_type canvas_item;
-// Turns the colour map into a clean light map: pale land, blue water, soft green parks.
-void fragment() {
-	vec3 c = texture(TEXTURE, UV).rgb;
-	float water = smoothstep(0.03, 0.09, c.b - c.r) * step(c.r, 0.4);
-	float park = smoothstep(0.02, 0.1, c.g - max(c.r * 0.93, c.b));
+// GTA V-style map palette: light warm-grey land, muted sage-green parks, desaturated steel-blue water.
+
+vec3 grade(vec3 c) {
+	float water = smoothstep(0.025, 0.085, c.b - c.r) * (1.0 - smoothstep(0.34, 0.46, c.r));
+	float park = smoothstep(0.025, 0.095, c.g - max(c.r * 0.93, c.b));
 	float luma = dot(c, vec3(0.3, 0.6, 0.1));
-	vec3 land = vec3(0.74, 0.75, 0.77) + (luma - 0.55) * 0.08;
-	vec3 col = mix(land, vec3(0.66, 0.74, 0.62), park);
-	col = mix(col, vec3(0.55, 0.67, 0.78), water);
-	COLOR = vec4(col, 1.0);
+	float shade = (luma - 0.55) * 0.11;
+	vec3 land = vec3(0.752, 0.742, 0.716) + shade;
+	vec3 green = vec3(0.628, 0.694, 0.590) + shade * 0.7;
+	vec3 sea = vec3(0.470, 0.566, 0.640) + (luma - 0.30) * 0.10;
+	vec3 col = mix(land, green, park);
+	col = mix(col, sea, water);
+	col = (col - 0.5) * 1.05 + 0.5;
+	return clamp(col, 0.0, 1.0);
+}
+
+void fragment() {
+	COLOR = vec4(grade(texture(TEXTURE, UV).rgb), 1.0);
 }
