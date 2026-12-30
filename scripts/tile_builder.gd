@@ -658,30 +658,31 @@ static func _instances(bytes: PackedByteArray, stride: int, scale: float) -> Pac
 	return out
 
 
-const CAR_PAINT := [Color(0.85, 0.86, 0.87), Color(0.05, 0.05, 0.06), Color(0.42, 0.44, 0.47), Color(0.62, 0.64, 0.66),
-		Color(0.55, 0.05, 0.05), Color(0.06, 0.16, 0.38), Color(0.9, 0.9, 0.88), Color(0.16, 0.17, 0.18),
-		Color(0.04, 0.2, 0.14), Color(0.45, 0.3, 0.15), Color(0.7, 0.72, 0.74), Color(0.75, 0.55, 0.05)]
-
-
-## Instance buffers for parked cars: [cell][body shape], cells being 128 m squares so detail can change with distance.
+## Instance buffers for parked cars: [cell][street model], cells being 128 m squares so detail can
+## change with distance. The model and colour come from SFVehicleSpecs.STREET, the same real asset
+## cars the player can drive; SFStreetCars draws them with proxies decimated from those .glb files.
 ## Low graphics keep every second car (instance thinning, a cheap density LOD).
 static func _cars(bytes: PackedByteArray, origin: Vector2, detail_level := 1) -> Dictionary:
 	var f := bytes.to_float32_array()
 	var out := {}
+	var models := SFVehicleSpecs.STREET.size()
 	for i in f.size() / 6:
 		var k := i * 6
 		if detail_level == 0 and i % 2 == 1:
 			continue
 		var basis := Basis(Vector3.UP, f[k + 3]) * Basis(Vector3.RIGHT, -f[k + 4])
 		var size := 0.96 + 0.08 * fposmod(f[k] * 0.713, 1.0)
-		var shape := int(fposmod(f[k] * 1.37 + f[k + 2] * 2.11, 1.0) * 100.0)
-		shape = 0 if shape < 45 else (1 if shape < 75 else 2)
+		var model := SFVehicleSpecs.street_pick(fposmod(f[k] * 1.37 + f[k + 2] * 2.11, 1.0))
+		var colour := SFVehicleSpecs.street_colour(model, fposmod(f[k + 5] * 0.618 + f[k] * 0.271, 1.0))
 		var cell := _cell(origin, f[k], f[k + 2])
 		if not out.has(cell):
-			out[cell] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
-		var buffer: PackedFloat32Array = out[cell][shape]
-		_push(buffer, basis * Basis.from_scale(Vector3(1.0, size, size)), Vector3(f[k], f[k + 1], f[k + 2]), CAR_PAINT[int(f[k + 5]) % 12], true)
-		out[cell][shape] = buffer
+			var fresh: Array = []
+			for m in models:
+				fresh.append(PackedFloat32Array())
+			out[cell] = fresh
+		var buffer: PackedFloat32Array = out[cell][model]
+		_push(buffer, basis * Basis.from_scale(Vector3(1.0, size, size)), Vector3(f[k], f[k + 1], f[k + 2]), colour, true)
+		out[cell][model] = buffer
 	return out
 
 

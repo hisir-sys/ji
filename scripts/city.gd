@@ -243,7 +243,6 @@ func _attach(result: Dictionary) -> void:
 	var node := Node3D.new()
 	node.name = "Tile_%d_%d" % [t.x, t.y]
 	var q: Dictionary = QUALITY[quality]
-	var car_range: float = q.get("car_range", 1.0)
 	var clutter_range: float = q.get("clutter_range", 1.0)
 
 	# the baked ambient occlusion map is shared by the terrain and road materials of this tile
@@ -299,11 +298,7 @@ func _attach(result: Dictionary) -> void:
 				else:
 					_multi(node, props.trees_far[kind], buffer, false, false, 1600.0)
 	if lod == 0:
-		for cell in result.cars:
-			for shape in 3:
-				var buffer: PackedFloat32Array = result.cars[cell][shape]
-				_multi(node, props.cars[shape], buffer, true, true, 55.0 * car_range)
-				_multi(node, props.cars_far[shape], buffer, true, false, 420.0 * car_range, 55.0 * car_range)
+		# parked cars are drawn by SFStreetCars with proxies of the real car assets, from `parked`
 		_instance(node, result.wires.to_mesh(props.utility_material), true)
 		for cell in result.clutter:
 			var sets: Array = result.clutter[cell]
@@ -322,7 +317,8 @@ func _attach(result: Dictionary) -> void:
 	add_child(node)
 	if _loaded.has(t):
 		_loaded[t].node.queue_free()
-	_loaded[t] = {"node": node, "lod": lod, "detail": detail, "streets": result.get("streets", []), "lamps": lamp_points}
+	_loaded[t] = {"node": node, "lod": lod, "detail": detail, "streets": result.get("streets", []), "lamps": lamp_points,
+			"parked": result.get("cars", {}) if lod == 0 else {}}
 	tile_loaded.emit(t, lod)
 
 
@@ -379,20 +375,33 @@ func _collision(node: Node3D, result: Dictionary) -> void:
 		var cs := CollisionShape3D.new()
 		cs.shape = solid
 		body.add_child(cs)
-	# parked cars are solid too: one box each, sharing a single shape
-	var car_shape := BoxShape3D.new()
-	car_shape.size = Vector3(1.8, 1.45, 4.3)
-	for cell in result.cars:
-		for buffer in result.cars[cell]:
-			for i in buffer.size() / 16:
-				var k: int = i * 16
-				var box := CollisionShape3D.new()
-				box.shape = car_shape
-				var forward := Vector3(buffer[k + 2], buffer[k + 6], buffer[k + 10]).normalized()
-				box.transform = Transform3D(Basis.looking_at(forward, Vector3.UP, true),
-						Vector3(buffer[k + 3], buffer[k + 7] + 0.75, buffer[k + 11]))
-				body.add_child(box)
 	node.add_child(body)
+
+
+## Parked car instance buffers of the loaded tiles near `position_`: entries are [tile origin, cells]
+## where cells maps a 128 m cell index to its per-street-model PackedFloat32Array of instances
+## (16 floats each: transform + colour). SFStreetCars turns them into proxies and colliders.
+func parked_buffers(position_: Vector3, radius: float) -> Array:
+	var out: Array = []
+	for key in _loaded:
+		var info: Dictionary = _loaded[key]
+		if int(info.lod) != 0:
+			continue
+		var buffers: Dictionary = info.get("parked", {})
+		if buffers.is_empty():
+			continue
+		var o := data.tile_origin(key)
+		var nearest_x := clampf(position_.x, o.x, o.x + data.tile)
+		var nearest_z := clampf(position_.z, o.y, o.y + data.tile)
+		if Vector2(nearest_x - position_.x, nearest_z - position_.z).length() > radius + 96.0:
+			continue
+		out.append([o, buffers])
+	return out
+
+
+## Distance factor for parked cars and traffic at the current quality tier.
+func car_range() -> float:
+	return float(QUALITY[quality].get("car_range", 1.0))
 
 
 ## Streets close enough for traffic and people: entries are

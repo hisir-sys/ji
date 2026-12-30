@@ -25,6 +25,7 @@ var indoors := false
 var vehicle: SFVehicle
 
 var _water_leap := 0.0
+var _shape_rearm := 0
 var _look_idle := 0.0
 var _pivot_height := 1.6
 var _human: SFHuman
@@ -84,6 +85,7 @@ func enter_vehicle(v: SFVehicle) -> void:
 	flying = false
 	swimming = false
 	velocity = Vector3.ZERO
+	_shape_rearm = 0
 	$Shape.disabled = true
 	arm.add_excluded_object(v.get_rid())
 	v.driven = true
@@ -119,7 +121,9 @@ func leave_vehicle() -> void:
 	global_position = spot
 	v.use_door(exit_door)
 	velocity = Vector3.ZERO
-	$Shape.disabled = false
+	# The capsule was off while riding and the body sat at the car's seat; turn it back on only
+	# after one physics step at the exit spot, or the swept move from the seat shoves the car.
+	_shape_rearm = 2
 	_apply_view()
 	reset_physics_interpolation()
 
@@ -167,6 +171,10 @@ func _physics_process(delta: float) -> void:
 	if vehicle:
 		_ride(delta)
 		return
+	if _shape_rearm > 0:
+		_shape_rearm -= 1
+		if _shape_rearm == 0:
+			$Shape.disabled = false
 	if held or not city:
 		velocity = Vector3.ZERO
 		_human.animate(delta, 0.0)

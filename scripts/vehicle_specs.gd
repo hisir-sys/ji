@@ -1,31 +1,24 @@
 class_name SFVehicleSpecs
 extends RefCounted
-## The drivable fleet. The body shapes below are only for the traffic and parked cars.
+## The drivable fleet: every car is a real .glb asset. The same assets fill the streets too:
+## STREET lists which ones are parked along the kerbs and driven as traffic, and how common each is.
 
 const CARS := "res://assets/cars/"
 const CONCEPT := "res://assets/cars/concept_gt.glb"
 
-# ------------------------------------------------ body shapes
-const SALOON := {"length": 4.75, "half": 0.93, "axle": 1.43, "wheel": 0.34,
-	"top": [[-2.37, 0.86], [-2.2, 0.99], [-1.55, 1.03], [-0.6, 0.97], [0.85, 0.95], [1.55, 0.87], [2.15, 0.76], [2.37, 0.6]],
-	"roof": [[-1.6, 1.03], [-1.05, 1.34], [-0.45, 1.45], [0.15, 1.43], [0.55, 1.31], [1.15, 0.95]],
-	"pillars": [-0.28], "doors": [-0.98, -0.28, 0.98], "handles": [-0.8, -0.1]}
-const SUV := {"length": 4.65, "half": 0.97, "axle": 1.43, "wheel": 0.39, "clearance": 0.26, "cladding": true, "rack": true,
-	"top": [[-2.32, 1.0], [-2.2, 1.14], [-1.3, 1.15], [0.8, 1.11], [1.55, 1.04], [2.1, 0.94], [2.32, 0.72]],
-	"roof": [[-2.22, 1.16], [-1.98, 1.66], [-1.3, 1.77], [0.1, 1.76], [0.5, 1.66], [1.12, 1.11]],
-	"pillars": [-1.3, -0.25], "doors": [-1.22, -0.25, 0.95], "handles": [-1.0, -0.05], "tumblehome": 0.16}
-const HATCH := {"length": 4.15, "half": 0.9, "axle": 1.28, "wheel": 0.33,
-	"top": [[-2.07, 0.9], [-1.95, 1.03], [-1.0, 1.02], [0.6, 0.98], [1.3, 0.89], [1.85, 0.77], [2.07, 0.6]],
-	"roof": [[-1.98, 1.04], [-1.72, 1.38], [-1.05, 1.5], [0.0, 1.48], [0.4, 1.36], [1.02, 0.98]],
-	"pillars": [-0.3], "doors": [-0.95, -0.3, 0.86], "handles": [-0.75, -0.12]}
-# traffic and parked cars use these three, in this order
-const TRAFFIC := [SALOON, SUV, HATCH]
-
+## "tint" names the body paint materials that take a per-car colour; cars without it keep their
+## baked paintwork.
 const LIST := [
-	{"title": "Cobra", "glb": "res://assets/cars/Cobra.glb", "drifter": true, "mass": 1100.0, "accel": 11.5, "top_speed": 72.0, "grip": 1.15, "seat": Vector3(0.33, 0.28, -0.45)},
-	{"title": "R8", "glb": "res://assets/cars/R8.glb", "drive": "all", "mass": 1600.0, "accel": 11.0, "top_speed": 88.0, "grip": 1.35, "seat": Vector3(0.36, 0.28, -0.1)},
-	{"title": "Jaguar Mk2", "glb": "res://assets/cars/Jaguar_MK2.glb", "drifter": true, "mass": 1500.0, "accel": 6.5, "top_speed": 55.0, "grip": 1.0, "seat": Vector3(0.37, 0.46, -0.05)},
-	{"title": "Z28", "glb": "res://assets/cars/Z28.glb", "drifter": true, "mass": 1550.0, "accel": 10.0, "top_speed": 74.0, "grip": 1.15, "seat": Vector3(0.38, 0.36, -0.3)},
+	{"title": "Cobra", "glb": "res://assets/cars/Cobra.glb", "drifter": true, "mass": 1100.0, "accel": 11.5, "top_speed": 72.0, "grip": 1.15, "seat": Vector3(0.33, 0.28, -0.45),
+		"tint": ["Paint Metallic Black #2", "Paint Metallic Cool Grey #1", "Paint Metallic Orange peel Grey #1"]},
+	{"title": "Z28", "glb": "res://assets/cars/Z28.glb", "drifter": true, "mass": 1550.0, "accel": 10.0, "top_speed": 74.0, "grip": 1.15, "seat": Vector3(0.38, 0.36, -0.3),
+		"tint": ["CarPaint"]},
+	{"title": "Jaguar Mk2", "glb": "res://assets/cars/Jaguar_MK2.glb", "drifter": true, "mass": 1500.0, "accel": 6.5, "top_speed": 55.0, "grip": 1.0, "seat": Vector3(0.37, 0.46, -0.05),
+		"tint": ["body_color_mk2"]},
+	{"title": "R8", "glb": "res://assets/cars/R8.glb", "drive": "all", "mass": 1600.0, "accel": 11.0, "top_speed": 88.0, "grip": 1.35, "seat": Vector3(0.36, 0.28, -0.1),
+		"tint": ["body_color"]},
+	{"title": "Supra", "glb": "res://assets/cars/Supra.glb", "drifter": true, "mass": 1500.0, "accel": 11.0, "top_speed": 82.0, "grip": 1.2, "rhd": true, "seat": Vector3(-0.36, 0.28, -0.32),
+		"tint": ["body_color"]},
 	{"title": "Porsche 911 GTS", "glb": CARS + "Porsche_911_Carrera_GTS.glb", "rig": true, "tyre": "", "mass": 1500.0, "accel": 11.5, "top_speed": 86.0, "grip": 1.35, "seat": Vector3(0.36, 0.3, -0.2), "drifter": true},
 	{"title": "Mercedes Coupe Black", "glb": CARS + "Mercedes_Coupe_Black.glb", "rig": true, "tyre": "15 - Default", "mass": 1650.0, "accel": 9.0, "top_speed": 70.0, "grip": 1.2, "seat": Vector3(0.37, 0.32, -0.25)},
 	{"title": "Mercedes Coupe Red", "glb": CARS + "Mercedes_Coupe_Red.glb", "rig": true, "tyre": "15 - Default", "mass": 1650.0, "accel": 9.0, "top_speed": 70.0, "grip": 1.2, "seat": Vector3(0.37, 0.32, -0.25)},
@@ -44,10 +37,97 @@ const LIST := [
 		"pose": {"hip": Vector3(0, 0.86, -0.3), "lean": 0.68, "hand": Vector3(0.27, 1.03, 0.24), "foot": Vector3(0.2, 0.46, 0.06)}, "mass": 280.0, "accel": 9.0, "top_speed": 60.0, "grip": 1.15},
 	{"title": "Giant bicycle", "glb": CARS + "Bicycle_Giant.glb", "rig": true, "bike": "sport", "pedal": true, "scale": 1.15, "pedals": "Material.022", "crank": Vector3(0.0, 0.31, -0.1),
 		"pose": {"hip": Vector3(0, 1.12, -0.36), "lean": 1.05, "hand": Vector3(0.21, 1.08, 0.49), "foot": Vector3(0.14, 0.31, -0.1)}, "mass": 90.0, "accel": 3.0, "top_speed": 12.0, "grip": 1.1},
-	{"title": "Supra", "glb": "res://assets/cars/Supra.glb", "drifter": true, "mass": 1500.0, "accel": 11.0, "top_speed": 82.0, "grip": 1.2, "rhd": true, "seat": Vector3(-0.36, 0.28, -0.32)},
 	{"title": "Concept GT", "model": CONCEPT, "seat": Vector3(0.37, 0.3, -0.2), "mass": 1350.0, "accel": 10.0, "top_speed": 78.0, "grip": 1.2, "drifter": true,
 		"length": 4.4, "half": 0.98, "axle": 1.35, "wheel": 0.35, "height": 1.25},
 ]
+
+## Which real cars are parked and driving around: weights favour the hero cars (Cobra, Z28, Jaguar
+## Mk2, R8, Supra), and fixed-colour variants carry the colour their baked paintwork has.
+const STREET := [
+	{"title": "Cobra", "weight": 20.0},
+	{"title": "Z28", "weight": 19.0},
+	{"title": "Jaguar Mk2", "weight": 15.0},
+	{"title": "R8", "weight": 13.0},
+	{"title": "Supra", "weight": 9.0},
+	{"title": "Porsche 911 GTS", "weight": 5.0, "colour": Color(0.08, 0.2, 0.46)},
+	{"title": "Mercedes Coupe Black", "weight": 2.4, "colour": Color(0.03, 0.03, 0.035)},
+	{"title": "Mercedes Coupe Silver", "weight": 2.0, "colour": Color(0.6, 0.62, 0.65)},
+	{"title": "Mercedes Coupe White", "weight": 1.6, "colour": Color(0.85, 0.85, 0.84)},
+	{"title": "Mercedes Coupe Red", "weight": 1.2, "colour": Color(0.4, 0.03, 0.03)},
+	{"title": "Range Rover Evoque Black", "weight": 2.0, "colour": Color(0.03, 0.03, 0.035)},
+	{"title": "Range Rover Evoque White", "weight": 1.6, "colour": Color(0.84, 0.85, 0.84)},
+	{"title": "Range Rover Evoque Blue", "weight": 1.0, "colour": Color(0.07, 0.16, 0.38)},
+	{"title": "VW Beetle Yellow", "weight": 0.9, "colour": Color(0.78, 0.58, 0.08)},
+	{"title": "VW Beetle White", "weight": 0.8, "colour": Color(0.84, 0.84, 0.8)},
+	{"title": "VW Beetle Black", "weight": 0.5, "colour": Color(0.035, 0.035, 0.04)},
+	{"title": "Cargo van", "weight": 0.5, "colour": Color(0.04, 0.12, 0.46)},
+]
+
+## Street paint colours for the cars whose body paint is tinted per car (the others keep the colour
+## their model was built with - see STREET "colour").
+const PAINT := [Color(0.85, 0.86, 0.87), Color(0.05, 0.05, 0.06), Color(0.42, 0.44, 0.47), Color(0.62, 0.64, 0.66),
+		Color(0.55, 0.05, 0.05), Color(0.06, 0.16, 0.38), Color(0.9, 0.9, 0.88), Color(0.16, 0.17, 0.18),
+		Color(0.04, 0.2, 0.14), Color(0.45, 0.3, 0.15), Color(0.7, 0.72, 0.74), Color(0.75, 0.55, 0.05)]
+
+
+## Index into STREET for a deterministic roll in [0, 1), weighted so the hero cars (Cobra, Z28,
+## Jaguar Mk2, R8, Supra) are the ones mostly parked and driving around.
+static func street_pick(roll: float) -> int:
+	var total := 0.0
+	for entry: Dictionary in STREET:
+		total += float(entry.weight)
+	var r := fposmod(roll, 1.0) * total
+	var last := 0
+	for i in STREET.size():
+		var entry: Dictionary = STREET[i]
+		r -= float(entry.weight)
+		last = i
+		if r < 0.0:
+			return i
+	return last
+
+
+## Body colour of a street car. Fixed-colour models (baked paintwork) return the colour they were
+## built with; tinted models pick from PAINT with `roll` in [0, 1).
+static func street_colour(model: int, roll: float) -> Color:
+	var entry: Dictionary = STREET[clampi(model, 0, STREET.size() - 1)]
+	if entry.has("colour"):
+		var fixed: Color = entry.colour
+		return fixed
+	var i := clampi(int(floor(fposmod(roll, 1.0) * PAINT.size())), 0, PAINT.size() - 1)
+	var colour: Color = PAINT[i]
+	return colour
+
+
+## Index of the LIST entry called `title`, or -1.
+static func index_of(title: String) -> int:
+	for i in LIST.size():
+		var entry: Dictionary = LIST[i]
+		if String(entry.title) == title:
+			return i
+	return -1
+
+
+## Recolours the body paint of a freshly built [body, wheels] pair (see `build`). The shared cached
+## materials are never changed: the body's MeshInstance3D nodes get per-surface overrides instead.
+static func tint(parts: Array, spec: Dictionary, colour: Color) -> void:
+	if parts.is_empty() or colour.a <= 0.0 or not spec.has("tint"):
+		return
+	var names: Array = spec.tint
+	var body: Node3D = parts[0]
+	var copies := {}
+	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		if m.mesh == null:
+			continue
+		for i in m.mesh.get_surface_count():
+			var mat := m.get_active_material(i) as StandardMaterial3D
+			if mat == null or not names.has(mat.resource_name):
+				continue
+			if not copies.has(mat):
+				var copy: StandardMaterial3D = mat.duplicate()
+				copy.albedo_color = colour
+				copies[mat] = copy
+			m.set_surface_override_material(i, copies[mat] as Material)
 
 
 ## Fills in a vehicle's own copy of its spec with the sizes of its body.

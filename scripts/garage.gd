@@ -7,11 +7,17 @@ const MAX_PARKED := 8
 var city: SFCity
 var player: SFPlayer
 var hud: SFHud
+## Parked and moving street cars (real asset proxies) that can be taken with E. Set by main.gd.
+var street: SFStreetCars
+## Enterable shops; set by main.gd so car prompts yield to shop doors and the indoor room.
+var interiors: SFInteriors
 var vehicles: Array[SFVehicle] = []
 var skids := SFSkids.new()
 var _next := 0
 var _mats: Dictionary
 var _welcome := true
+var _prompted := ""
+var _prompt_wait := 0.0
 
 
 func setup(city_: SFCity, player_: SFPlayer, hud_: SFHud) -> void:
@@ -54,7 +60,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				player.enter_vehicle(v)
 				hud.toast(v.title)
 			else:
-				hud.toast("No vehicle close by - press B to bring one")
+				# any parked or moving street car of the real asset pool can be taken too
+				var taken := street.take_nearest(player.global_position, SFStreetCars.REACH) if street else {}
+				if taken.is_empty():
+					hud.toast("No vehicle close by - press B to bring one")
+				else:
+					var got := _enter_taken(taken)
+					hud.toast(got.title)
+		_prompted = ""
+		_prompt_wait = 0.0
 	elif event.is_action_pressed("car_doors"):
 		var target := player.vehicle if player.vehicle else nearest(5.0)
 		if target:
@@ -63,6 +77,50 @@ func _unhandled_input(event: InputEvent) -> void:
 		bring_next()
 	elif event.is_action_pressed("flip_vehicle") and player.vehicle:
 		player.vehicle.flip_upright()
+
+
+## Spawns the full drivable asset car for a street car taken by [method SFStreetCars.take_nearest]
+## (same model, colour, position and heading; moving traffic keeps its speed) and gets in.
+func _enter_taken(taken: Dictionary) -> SFVehicle:
+	var model: int = taken.model
+	var index := SFCarProxies.list_index(model)
+	if index < 0:
+		index = 0
+	var colour: Color = taken.colour
+	var at: Vector3 = taken.pos
+	var yaw: float = taken.yaw
+	var speed: float = taken.get("speed", 0.0)
+	var v := spawn(index, at, yaw, colour, speed)
+	player.enter_vehicle(v)
+	return v
+
+
+## Shows a prompt when the player on foot is close enough to get into a car (brought or street).
+func _process(delta: float) -> void:
+	if not player or not hud or player.held:
+		return
+	_prompt_wait = maxf(_prompt_wait - delta, 0.0)
+	if player.vehicle or hud.map_open() or player.indoors or (interiors and interiors.is_inside()):
+		_prompted = ""
+		return
+	if interiors and not interiors.nearest_entrance(SFInteriors.REACH).is_empty():
+		_prompted = ""
+		return
+	if _prompt_wait > 0.0:
+		return
+	var title := ""
+	var v := nearest(SFStreetCars.REACH)
+	if v:
+		title = v.title
+	elif street:
+		title = street.nearest_title(player.global_position, SFStreetCars.REACH)
+	if title == "":
+		_prompted = ""
+		return
+	if title != _prompted:
+		_prompted = title
+		_prompt_wait = 4.0
+		hud.toast("Press E to drive the " + title)
 
 
 func nearest(reach: float) -> SFVehicle:
@@ -118,6 +176,8 @@ func _free_spot(at: Vector3, along: Vector3) -> Vector3:
 		for v in vehicles:
 			if Vector2(v.global_position.x - spot.x, v.global_position.z - spot.z).length() < 5.5:
 				clear = false
+		if clear and street and street.is_occupied(spot, 2.8):
+			clear = false
 		if clear:
 			return spot
 	return at
@@ -145,12 +205,16 @@ func _road_near(at: Vector3, view: Vector3, reach: float) -> Array:
 	return best
 
 
-func spawn(index: int, at: Vector3, yaw: float) -> SFVehicle:
+## Spawns the LIST vehicle `index` at `at` facing `yaw`. `paint` (alpha > 0) recolours the body paint
+## of cars that support tinting, and `speed` is the forward speed it starts with (for moving traffic).
+func spawn(index: int, at: Vector3, yaw: float, paint := Color(0.0, 0.0, 0.0, 0.0), speed := 0.0) -> SFVehicle:
 	var spec: Dictionary = SFVehicleSpecs.LIST[index]
 	spec = SFVehicleSpecs.resolve(spec.duplicate())
 	var v := SFVehicle.new()
 	add_child(v)
 	var parts := SFVehicleSpecs.build(spec, _mats)
+	if paint.a > 0.0:
+		SFVehicleSpecs.tint(parts, spec, paint)
 	v.setup(spec, parts[0], parts[1])
 	v.skids = skids
 	var space := get_world_3d().direct_space_state
@@ -166,6 +230,8 @@ func spawn(index: int, at: Vector3, yaw: float) -> SFVehicle:
 		at.y = hit.position.y
 	v.global_transform = Transform3D(Basis(Vector3.UP, yaw), at + Vector3(0, 0.15, 0))
 	v.reset_physics_interpolation()
+	if speed > 0.01:
+		v.linear_velocity = Basis(Vector3.UP, yaw) * Vector3(0.0, 0.0, speed)
 	vehicles.append(v)
 	while vehicles.size() > MAX_PARKED:
 		var gone: SFVehicle = vehicles.pop_front()
@@ -209,4 +275,6 @@ func clear() -> void:
 		v.queue_free()
 	vehicles.clear()
 	_welcome = true
+	_prompted = ""
+	_prompt_wait = 0.0
 	_next = maxi(_next - 1, 0)

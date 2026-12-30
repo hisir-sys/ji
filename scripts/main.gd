@@ -15,6 +15,7 @@ const WEAK_ADAPTER_HINTS := ["uhd", "hd graphics", "iris", "vega", "llvmpipe", "
 
 var hud := SFHud.new()
 var life := SFLife.new()
+var street_cars := SFStreetCars.new()
 var reflections := SFReflections.new()
 var garage := SFGarage.new()
 var interiors := SFInteriors.new()
@@ -42,12 +43,17 @@ func _ready() -> void:
 	city.focus = player
 	add_child(life)
 	life.setup(city, player)
+	# the asset-car proxies filling the kerbs, and the E-to-take handover to full drivable cars
+	add_child(street_cars)
+	street_cars.setup(city, player, life, hud)
 	landmarks.build(city.data)
 	add_child(garage)
+	garage.street = street_cars
 	garage.setup(city, player, hud)
 	# after the garage, so it sees the interact key first and can enter shops instead of cars
 	add_child(interiors)
 	interiors.setup(city, player, hud)
+	garage.interiors = interiors
 	add_child(reflections)
 	reflections.setup(city, sky, player)
 	add_child(ambience)
@@ -113,6 +119,7 @@ func _go(at: Vector3, towards: Vector2, snap: bool, bridge: bool) -> void:
 	var yaw := atan2(-towards.x, -towards.y)
 	player.held = true
 	garage.clear()
+	street_cars.clear()
 	interiors.reset()
 	life.clear()
 	player.teleport(at, yaw, -0.02)
@@ -163,6 +170,7 @@ func _apply_quality(value: String) -> void:
 	sky.set_quality(value)
 	ambience.set_quality(value)
 	life.set_quality(value)
+	interiors.set_quality(value)
 	_update_ssr()
 	var viewport := get_viewport()
 	# low graphics: render 3D at two thirds resolution and upscale (FSR 1.0 on Forward+), FXAA instead of MSAA

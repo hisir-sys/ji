@@ -9,6 +9,9 @@ const LOW_CARS := 18
 const LOW_PEOPLE := 8
 const CAR_REACH := 240.0
 const PERSON_REACH := 85.0
+## Traffic within this distance of the player is drawn with the near-detail proxy of its asset car.
+const NEAR_DIST := 60.0
+const LOW_NEAR_DIST := 36.0
 
 var city: SFCity
 var player: SFPlayer
@@ -18,7 +21,9 @@ var _low := false
 
 var _cars: Array = []
 var _people: Array = []
-var _meshes: Array[MultiMeshInstance3D] = []
+var _near_meshes: Array = []      # street model -> MultiMeshInstance3D (near proxy), or null
+var _far_meshes: Array = []       # street model -> MultiMeshInstance3D (far proxy), or null
+var _boxes: Array = []            # street model -> BoxShape3D for collisions
 var _rng := RandomNumberGenerator.new()
 var _streets: Array = []
 var _ends := {}            # rounded end point -> [[street, direction], ...]
@@ -30,18 +35,33 @@ func setup(city_: SFCity, player_: SFPlayer) -> void:
 	city = city_
 	player = player_
 	_rng.seed = 2024
-	for shape in 3:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = city.props.cars[shape]
-		mm.instance_count = CARS
-		mm.visible_instance_count = 0
-		var node := MultiMeshInstance3D.new()
-		node.multimesh = mm
-		node.custom_aabb = AABB(Vector3(-20000, -100, -20000), Vector3(40000, 1000, 40000))
-		add_child(node)
-		_meshes.append(node)
+	# AI traffic uses the same real asset cars as the parked ones, drawn with decimated proxies:
+	# one MultiMesh per street model and detail level, each holding every traffic car at most once.
+	for model in SFVehicleSpecs.STREET.size():
+		var pair: Array = []
+		for far: bool in [false, true]:
+			var mesh := SFCarProxies.far_mesh(model) if far else SFCarProxies.near_mesh(model)
+			if mesh == null:
+				pair.append(null)
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = mesh
+			mm.instance_count = CARS
+			mm.visible_instance_count = 0
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.custom_aabb = AABB(Vector3(-20000, -100, -20000), Vector3(40000, 1000, 40000))
+			if far:
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(node)
+			pair.append(node)
+		_near_meshes.append(pair[0])
+		_far_meshes.append(pair[1])
+		var box := BoxShape3D.new()
+		box.size = SFCarProxies.collision_box(model)
+		_boxes.append(box)
 
 
 func set_quality(value: String) -> void:
@@ -203,11 +223,19 @@ func _drive(delta: float) -> void:
 			break
 		car.cruise = _rng.randf_range(7.0, 12.5)
 		car.speed = car.cruise
-		car.shape = [0, 0, 1, 2][_rng.randi() % 4]
-		car.colour = TileBuilder.CAR_PAINT[_rng.randi() % TileBuilder.CAR_PAINT.size()]
+		# mostly Cobra, Z28, Jaguar Mk2, R8 and Supra - the same real asset cars parked on the kerbs
+		var model := SFVehicleSpecs.street_pick(_rng.randf())
+		car.model = model
+		car.colour = SFVehicleSpecs.street_colour(model, _rng.randf())
 		car.yaw = atan2(car.forward.x, car.forward.z)
 		_cars.append(car)
-	var counts := [0, 0, 0]
+	var models := SFVehicleSpecs.STREET.size()
+	var counts_near := PackedInt32Array()
+	var counts_far := PackedInt32Array()
+	counts_near.resize(models)
+	counts_far.resize(models)
+	var near_d := LOW_NEAR_DIST if _low else NEAR_DIST
+	var near_d2 := near_d * near_d
 	var keep: Array = []
 	for car in _cars:
 		var forward: Vector3 = car.forward
@@ -238,17 +266,30 @@ func _drive(delta: float) -> void:
 		keep.append(car)
 		car.yaw = lerp_angle(car.yaw, atan2(car.forward.x, car.forward.z), 1.0 - exp(-7.0 * delta))
 		var pitch: float = -asin(clampf(car.forward.y, -0.5, 0.5))
-		var shape: int = car.shape
-		var mm := _meshes[shape].multimesh
-		mm.set_instance_transform(counts[shape], Transform3D(Basis(Vector3.UP, car.yaw) * Basis(Vector3.RIGHT, pitch), car.pos))
-		mm.set_instance_color(counts[shape], car.colour)
-		_solid(car, mm.get_instance_transform(counts[shape]), here)
-		counts[shape] += 1
+		var model: int = car.model
+		var at := Transform3D(Basis(Vector3.UP, car.yaw) * Basis(Vector3.RIGHT, pitch), car.pos)
+		var near: bool = at.origin.distance_squared_to(here) <= near_d2
+		var node: MultiMeshInstance3D = _near_meshes[model] if near else _far_meshes[model]
+		if node != null:
+			var mm := node.multimesh
+			var slot := counts_near[model] if near else counts_far[model]
+			mm.set_instance_transform(slot, at)
+			mm.set_instance_color(slot, car.colour)
+			if near:
+				counts_near[model] = slot + 1
+			else:
+				counts_far[model] = slot + 1
+		_solid(car, at, here)
 	_cars = keep
 	if _cars.size() > target_cars / 2:
 		_next_look = 0
-	for shape in 3:
-		_meshes[shape].multimesh.visible_instance_count = counts[shape]
+	for model in models:
+		var near_node: MultiMeshInstance3D = _near_meshes[model]
+		if near_node != null:
+			near_node.multimesh.visible_instance_count = counts_near[model]
+		var far_node: MultiMeshInstance3D = _far_meshes[model]
+		if far_node != null:
+			far_node.multimesh.visible_instance_count = counts_far[model]
 
 
 func _walk(delta: float) -> void:
@@ -294,14 +335,13 @@ func _solid(car: Dictionary, at: Transform3D, here: Vector3) -> void:
 		_drop_body(car)
 		return
 	if not car.has("body"):
+		var model: int = car.model
 		var body := StaticBody3D.new()
 		body.collision_layer = 4
 		body.collision_mask = 0
 		var shape := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = Vector3(1.8, 1.3, 4.4)
-		shape.shape = box
-		shape.position.y = 0.8
+		shape.shape = _boxes[model]
+		shape.position = SFCarProxies.aabb_centre(model)
 		body.add_child(shape)
 		add_child(body)
 		car.body = body
@@ -310,8 +350,49 @@ func _solid(car: Dictionary, at: Transform3D, here: Vector3) -> void:
 
 func _drop_body(car: Dictionary) -> void:
 	if car.has("body"):
-		car.body.queue_free()
+		var body: StaticBody3D = car.body
+		body.collision_layer = 0
+		body.queue_free()
 		car.erase("body")
+
+
+## Nearest moving traffic car within `reach` of `pos`, or {} when there is none.
+func nearest_car(pos: Vector3, reach: float) -> Dictionary:
+	var best := {}
+	var best_d := reach
+	for car: Dictionary in _cars:
+		var at: Vector3 = car.pos
+		if absf(at.y - pos.y) > 2.6:
+			continue
+		var d := Vector2(at.x - pos.x, at.z - pos.z).length()
+		if d < best_d:
+			best_d = d
+			best = car
+	return best
+
+
+## Takes a car found by [method nearest_car] off the road and describes it so the garage can spawn
+## the full drivable SFVehicle of the same asset in its place.
+func take_car(car: Dictionary) -> Dictionary:
+	_cars.erase(car)
+	var colour: Color = car.colour
+	var pos: Vector3 = car.pos
+	var yaw: float = car.yaw
+	var speed: float = car.speed
+	var model: int = car.model
+	_drop_body(car)
+	var entry: Dictionary = SFVehicleSpecs.STREET[model]
+	var title: String = entry.title
+	return {"model": model, "title": title, "colour": colour, "pos": pos, "yaw": yaw, "speed": speed}
+
+
+## True when a traffic car is within `radius` of `spot`, so brought cars can avoid it.
+func is_occupied(spot: Vector3, radius: float) -> bool:
+	for car: Dictionary in _cars:
+		var at: Vector3 = car.pos
+		if absf(at.y - spot.y) < 2.5 and Vector2(at.x - spot.x, at.z - spot.z).length() < radius:
+			return true
+	return false
 
 
 ## Forget everyone, for example after a jump across town.
@@ -319,10 +400,14 @@ func clear() -> void:
 	for person in _people:
 		person.body.queue_free()
 	_people.clear()
-	for car in _cars:
+	for car: Dictionary in _cars:
 		_drop_body(car)
 	_cars.clear()
 	_streets.clear()
 	_next_look = 1
-	for node in _meshes:
-		node.multimesh.visible_instance_count = 0
+	for node: MultiMeshInstance3D in _near_meshes:
+		if node != null:
+			node.multimesh.visible_instance_count = 0
+	for node: MultiMeshInstance3D in _far_meshes:
+		if node != null:
+			node.multimesh.visible_instance_count = 0

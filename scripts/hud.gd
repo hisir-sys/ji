@@ -13,7 +13,7 @@ T / Shift+T   next / previous sight
 N   day / sunset / night
 G   graphics: low / medium / high / ultra
 P   rain on / off
-E   get in / out of car   enter / leave shops
+E   get in / out of any car   enter / leave shops
 B   bring the next car or bike
     W/S throttle and brake   A/D steer
     Space handbrake (drift)   X flip upright

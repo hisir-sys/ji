@@ -1,17 +1,14 @@
 @tool
 class_name PropMeshes
 extends RefCounted
-## Meshes for the things repeated all over the city: trees, parked cars, street lamps, traffic lights.
+## Meshes for the things repeated all over the city: trees, street lamps, traffic lights.
+## Cars are not built here any more: parked cars and traffic use the real asset cars (see SFCarProxies).
 
 const LEAF_TEXTURES := ["leaf_broad", "leaf_broad", "leaf_pine", "leaf_scrub", "leaf_palm", "blossom"]
 const TREE_KINDS := 6
 
 var trees: Array[ArrayMesh] = []
 var trees_far: Array[ArrayMesh] = []
-## One mesh per body shape, close up and far away.
-var cars: Array[ArrayMesh] = []
-var cars_far: Array[ArrayMesh] = []
-var car_mats: Dictionary
 var lamp: ArrayMesh
 var hydrant: ArrayMesh
 var bin: ArrayMesh
@@ -44,11 +41,6 @@ func _init() -> void:
 		var grown := k != 3 and k != 4
 		trees.append(SFTreeMeshes.grown(k, bark, leaves[k]) if grown else _tree(k, bark, leaves[k], false))
 		trees_far.append(_tree(k, bark, leaves[k], true))
-	car_mats = SFCarMesh.materials()
-	for k in SFCarMesh.TRAFFIC_COUNT:
-		var shape: String = ["saloon", "suv", "hatch"][k]
-		cars.append(_traffic_car("res://assets/traffic/%s_near.glb" % shape))
-		cars_far.append(_traffic_car("res://assets/traffic/%s_far.glb" % shape))
 	lamp = _lamp()
 	utility_material = _tinted(0.9)
 	utility_material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -278,9 +270,8 @@ static func _leaf_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: V
 		st.add_vertex(p)
 
 
-# ------------------------------------------------------------------ cars
-## Body shapes. "top" is the bonnet / waist / boot line, "cabin" rows are [z, roof height, what the piece is].
-## Cars face +Z, the ground is y = 0.
+# ------------------------------------------------------------------ street furniture
+## Simple flat-shaded box builder for bins and the like.
 static func _tool(smooth := true) -> SurfaceTool:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -353,22 +344,4 @@ func _signal() -> ArrayMesh:
 			m.emission = colours[i]
 			m.emission_energy_multiplier = 2.0
 		_surface(light, mesh, m)
-	return mesh
-
-
-## A light copy of a real car model, one surface per material. Only the paint takes each car's colour.
-func _traffic_car(path: String) -> ArrayMesh:
-	var looks := {
-		"paint": _tinted(0.22, 0.6), "glass": _flat(Color(0.03, 0.04, 0.05), 0.04, 0.8),
-		"black": _flat(Color(0.015, 0.015, 0.017), 0.45), "tyre": _flat(Color(0.012, 0.012, 0.012), 0.85),
-		"metal": _flat(Color(0.6, 0.61, 0.63), 0.3, 0.9), "red": _flat(Color(0.35, 0.0, 0.0), 0.2),
-	}
-	var mesh := ArrayMesh.new()
-	var root: Node3D = load(path).instantiate()
-	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
-		for i in part.mesh.get_surface_count():
-			var name_ := part.mesh.surface_get_material(i).resource_name
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part.mesh.surface_get_arrays(i))
-			mesh.surface_set_material(mesh.get_surface_count() - 1, looks[name_])
-	root.free()
 	return mesh

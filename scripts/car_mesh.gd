@@ -1,16 +1,14 @@
 class_name SFCarMesh
 extends RefCounted
-## Builds smooth car bodies, wheels and cabins from a short description. All designs are generic.
-## A car faces +Z, stands on y = 0 and is described by side-profile curves:
+## Builds smooth bodies, wheels and cabins from a short description (the motorbike and bicycle meshes
+## still use these builders; every car is now a real .glb asset - see SFVehicleSpecs).
+## A vehicle faces +Z, stands on y = 0 and is described by side-profile curves:
 ##   top   [z, y] bonnet, belt line and boot, tail to nose
 ##   roof  [z, y] glasshouse outline, from the foot of the rear window to the foot of the windscreen
 
 # cross-section of the lower body: [share of half width, share of height from sill to belt, lift in metres]
 const SECTION := [[0.0, 0.0, 0.0], [0.80, 0.0, 0.0], [0.93, 0.05, 0.0], [0.985, 0.20, 0.0], [1.0, 0.46, 0.0],
 		[0.995, 0.70, 0.0], [0.965, 0.88, 0.0], [0.90, 1.0, -0.012], [0.73, 1.0, 0.012], [0.40, 1.0, 0.03], [0.0, 1.0, 0.038]]
-
-
-const TRAFFIC_COUNT := 3
 
 
 class Surfaces:
